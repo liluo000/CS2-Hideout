@@ -1,0 +1,280 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="1140" Height="760"
+ Background="#10151D" TextElement.Foreground="#F3F6FC" TextElement.FontFamily="Microsoft YaHei UI"
+ TextElement.FontSize="15" TextOptions.TextFormattingMode="Ideal" SnapsToDevicePixels="True">
+ <Grid.Resources>
+  <SolidColorBrush x:Key="accent" Color="#E4FC53"/>
+  <SolidColorBrush x:Key="muted" Color="#AAB8CC"/>
+  <Style TargetType="Button">
+   <Setter Property="FontSize" Value="14"/>
+   <Setter Property="Foreground" Value="#E6EDF6"/>
+   <Setter Property="FontWeight" Value="DemiBold"/>
+   <Setter Property="Background" Value="#293442"/>
+   <Setter Property="BorderBrush" Value="#394657"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="13,0"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Grid>
+       <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="9" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Border>
+       <Border x:Name="Glow" CornerRadius="9" Background="Transparent"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Background" Value="#18E8F5FF"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glow" Property="Background" Value="#32000000"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.54"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Glow" Property="BorderThickness" Value="2"/><Setter TargetName="Glow" Property="BorderBrush" Value="White"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="Button" x:Key="bare" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Padding" Value="8,0"/><Setter Property="Foreground" Value="{StaticResource muted}"/>
+  </Style>
+  <Style TargetType="Button" x:Key="primary" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="Bold"/>
+   <Setter Property="Background" Value="{StaticResource accent}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="#141C1C"/>
+  </Style>
+  <Style TargetType="TextBlock" x:Key="num">
+   <Setter Property="FontFamily" Value="Bahnschrift"/><Setter Property="FontSize" Value="16"/>
+   <Setter Property="FontWeight" Value="Bold"/><Setter Property="Foreground" Value="{StaticResource accent}"/>
+   <Setter Property="Width" Value="32"/><Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style TargetType="TextBlock" x:Key="sub">
+   <Setter Property="Foreground" Value="{StaticResource muted}"/><Setter Property="FontSize" Value="14"/>
+   <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="24"/><Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+  </Style>
+  <Style TargetType="TextBlock" x:Key="section">
+   <Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="18"/><Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="FontSize" Value="15"/><Setter Property="Background" Value="#0F151D"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="BorderBrush" Value="#506076"/><Setter Property="CaretBrush" Value="White"/><Setter Property="Padding" Value="12,10"/>
+   <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+   <Setter Property="AcceptsReturn" Value="True"/><Setter Property="MaxLength" Value="32768"/>
+  </Style>
+ </Grid.Resources>
+ <Grid Height="74" VerticalAlignment="Top" Background="#151C26" x:Name="TitleBar">
+  <StackPanel Orientation="Horizontal" Margin="32,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left">
+   <Viewbox x:Name="Badge" Height="42" Width="42">
+    <Canvas Width="48" Height="48">
+     <Rectangle Width="48" Height="48" RadiusX="13" RadiusY="13" Fill="#E4FC53"/>
+     <Path Fill="#121823" Data="M8,25 L10,8 L19,15 Q24,14 29,15 L38,8 L40,25 C44,44 4,44 8,25Z"/>
+     <Path Fill="#E4FC53" Data="M13,23 L21,25 L21,29 C17,29 14,28 13,23 M35,23 L27,25 L27,29 C31,29 34,28 35,23Z"/>
+    </Canvas>
+   </Viewbox>
+   <TextBlock FontSize="24" Margin="14,0,0,1" VerticalAlignment="Center" FontWeight="Bold">藏猫行动</TextBlock>
+   <TextBlock FontSize="14" Foreground="#E4FC53" FontFamily="Bahnschrift" Margin="7,4,0,0" VerticalAlignment="Center">4.0</TextBlock>
+   <Border Width="1" Background="#39424E" Height="22" Margin="18,0"/>
+   <Button x:Name="BotTab" Style="{StaticResource bare}" Padding="17,0" FontSize="16" Height="40" Content="好友人机"/>
+   <Button x:Name="HideTab" Style="{StaticResource bare}" Padding="17,0" FontSize="16" Height="40" Margin="6,0,0,0" Content="工坊躲猫猫"/>
+   <Button x:Name="Overlay" Height="36" Margin="12,0,0,0" Content="F8  浮窗" FontSize="13" Foreground="#E4FC53"/>
+   <Button x:Name="Presets" Height="36" Margin="8,0,0,0" Content="预设" FontSize="13"/>
+  </StackPanel>
+  <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,15,0">
+   <Button x:Name="Refresh" Height="38" Style="{StaticResource bare}" ToolTip="重新检查本机 Steam、CS2 和地图文件">
+    <StackPanel Orientation="Horizontal">
+     <Ellipse x:Name="SteamDot" Width="8" Height="8" Fill="#8899AC" Margin="0,0,8,0"/>
+     <TextBlock x:Name="SteamInfo" Text="正在检查" VerticalAlignment="Center" FontSize="13"/>
+     <Ellipse x:Name="GameDot" Width="8" Height="8" Fill="#8899AC" Margin="19,0,8,0"/>
+     <TextBlock x:Name="GameInfo" Text="正在检查" VerticalAlignment="Center" FontSize="13"/>
+     <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13"/>
+    </StackPanel>
+   </Button>
+   <Border Width="1" Background="#39424E" Height="22" Margin="13,0"/>
+   <Button x:Name="Help" Height="36" Style="{StaticResource bare}" Content="联机帮助"/>
+   <Border Width="1" Background="#39424E" Height="22" Margin="13,0"/>
+   <Button x:Name="Min" Width="39" Height="36" Style="{StaticResource bare}" FontFamily="Segoe MDL2 Assets" Content="&#xE921;" ToolTip="最小化"/>
+   <Button x:Name="Max" Width="39" Height="36" Style="{StaticResource bare}" FontFamily="Segoe MDL2 Assets" Content="&#xE922;" ToolTip="缩放"/>
+   <Button x:Name="Quit" Width="39" Height="36" Style="{StaticResource bare}" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;" ToolTip="关闭"/>
+  </StackPanel>
+ </Grid>
+ <Grid Margin="32,98,32,48">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="640"/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Grid x:Name="MapsPane">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="300"/><RowDefinition Height="148"/><RowDefinition Height="58"/><RowDefinition Height="108"/>
+   </Grid.RowDefinitions>
+   <Grid ClipToBounds="True">
+    <Grid.Clip><RectangleGeometry Rect="0,0,640,300" RadiusX="16" RadiusY="16"/></Grid.Clip>
+    <Viewbox x:Name="Hero" Stretch="UniformToFill"/>
+    <Border Background="#E6101721" Padding="12,7" CornerRadius="7" Margin="16" VerticalAlignment="Top" HorizontalAlignment="Left">
+     <StackPanel Orientation="Horizontal">
+      <Path Fill="#E4FC53" Data="M0,12 L5,0 8,0 3,12Z M6,12 L11,0 14,0 9,12Z" VerticalAlignment="Center" Margin="0,0,7,0"/>
+      <TextBlock x:Name="Mode" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
+     </StackPanel>
+    </Border>
+   </Grid>
+   <Grid Grid.Row="1" Margin="1,14,0,0">
+    <StackPanel>
+     <StackPanel Orientation="Horizontal" Height="40">
+      <TextBlock x:Name="Place" FontWeight="Bold" FontSize="29" VerticalAlignment="Center"/>
+      <TextBlock x:Name="English" VerticalAlignment="Center" Margin="15,5,0,0" MaxWidth="300" FontFamily="Segoe UI" FontSize="16" Foreground="#B7C3D5" TextTrimming="CharacterEllipsis"/>
+     </StackPanel>
+     <TextBlock x:Name="Line1" Margin="0,10,0,0" FontSize="15" Foreground="#D1D9E6"/>
+     <TextBlock x:Name="Line2" Margin="0,7,0,0" FontSize="15" Foreground="#D1D9E6"/>
+    </StackPanel>
+    <Button x:Name="CopyName" Style="{StaticResource bare}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,0,0" Height="36" Content="复制图名" ToolTip="复制在 CS2 中显示的地图名"/>
+    <Border Background="#28323F" VerticalAlignment="Bottom" Height="1"/>
+   </Grid>
+   <Grid Grid.Row="2">
+    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource section}" Text="切换地图" FontSize="17"/><TextBlock x:Name="MapCount" Margin="12,2,0,0" Foreground="#8191AA" FontFamily="Bahnschrift" FontSize="14" VerticalAlignment="Center"/></StackPanel>
+    <Button x:Name="Custom" Content="＋  导入地图" Style="{StaticResource bare}" Foreground="#C7D4E5" Height="36" HorizontalAlignment="Right"/>
+   </Grid>
+   <Grid Grid.Row="3" x:Name="Strip"/>
+  </Grid>
+  <Grid x:Name="BotPane" Visibility="Collapsed">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="150"/><RowDefinition Height="75"/><RowDefinition Height="53"/>
+    <RowDefinition Height="53"/><RowDefinition Height="53"/><RowDefinition Height="53"/><RowDefinition/>
+   </Grid.RowDefinitions>
+   <Grid>
+    <Grid.Clip><RectangleGeometry Rect="0,0,640,150" RadiusX="16" RadiusY="16"/></Grid.Clip>
+    <Viewbox x:Name="BotHero" Stretch="UniformToFill" Width="640" Height="190" Margin="0,-20"/>
+    <Border Background="#E6101721" Padding="10,5" CornerRadius="7" Margin="10,7" VerticalAlignment="Top" HorizontalAlignment="Left">
+     <StackPanel Orientation="Horizontal">
+      <Path Fill="#E4FC53" Data="M0,12 L5,0 8,0 3,12Z M6,12 L11,0 14,0 9,12Z" VerticalAlignment="Center" Margin="0,0,7,0"/>
+      <TextBlock x:Name="PlayBadge" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" Text="同队挑战"/>
+     </StackPanel>
+    </Border>
+   </Grid>
+   <Grid Grid.Row="1">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+     <TextBlock x:Name="ArenaName" FontSize="25" FontWeight="Bold" VerticalAlignment="Center"/>
+     <TextBlock x:Name="ArenaCode" Margin="10,4,0,0" FontFamily="Bahnschrift" Foreground="#AAB8CC" FontSize="15" VerticalAlignment="Center"/>
+    </StackPanel>
+    <Border Background="#090F17" CornerRadius="11" Padding="4" Height="48" Width="284" HorizontalAlignment="Right">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Button x:Name="Standard" Style="{StaticResource bare}" Content="基础人机" FontSize="15"/>
+      <Button Grid.Column="1" x:Name="Enhanced" Style="{StaticResource bare}" Content="Bot Improver 增强" FontSize="15"/>
+     </Grid>
+    </Border>
+   </Grid>
+   <Grid Grid.Row="2">
+    <TextBlock Text="练习地图" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <UniformGrid x:Name="ArenaChoices" Columns="5" Height="40" Margin="89,0,-4,0"/>
+   </Grid>
+   <Grid Grid.Row="3">
+    <TextBlock Text="我方阵营" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <UniformGrid x:Name="SideChoices" Columns="2" Height="40" Margin="89,0,0,0" Width="168" HorizontalAlignment="Left"/>
+    <TextBlock Text="敌方人数" Margin="281,0,0,0" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <UniformGrid x:Name="CountChoices" Columns="5" Height="40" Margin="361,0,-4,0"/>
+   </Grid>
+   <Grid Grid.Row="4">
+    <TextBlock x:Name="Tuning" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <UniformGrid x:Name="LevelChoices" Columns="4" Height="40" Margin="89,0,281,0"/>
+    <TextBlock x:Name="AimCaption" Text="瞄准" Margin="376,0,0,0" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <UniformGrid x:Name="AimChoices" Columns="3" Height="40" Margin="420,0,-4,0"/>
+   </Grid>
+   <Grid Grid.Row="5">
+    <TextBlock x:Name="UtilLabel" Text="投掷频率" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <UniformGrid x:Name="GrenadeChoices" Columns="5" Height="40" Margin="89,0,-4,0"/>
+    <TextBlock x:Name="BasicNote" Foreground="{StaticResource muted}" FontSize="14" VerticalAlignment="Center" Text="基础模式不加载增强插件。想调节瞄准偏好和投掷频率，可切到 Bot Improver。"/>
+   </Grid>
+   <UniformGrid Grid.Row="6" x:Name="ModeChoices" Columns="5" Height="43" Margin="-4,9,-4,0" VerticalAlignment="Top"/>
+   <Border Grid.Row="6" Background="#1A222E" CornerRadius="14" BorderThickness="1" BorderBrush="#2A3545" Margin="0,66,0,0">
+    <Grid Margin="18,0">
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock x:Name="Matchup" FontWeight="Bold" FontSize="18"/>
+      <TextBlock x:Name="ApplyNote" Margin="0,9,0,0" FontSize="14" Foreground="#B9C7DA" MaxWidth="424" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
+     </StackPanel>
+     <Button x:Name="Setup" Height="46" Width="155" FontSize="15" Background="#293733" Foreground="{StaticResource accent}" BorderBrush="#617448" HorizontalAlignment="Right"/>
+    </Grid>
+   </Border>
+  </Grid>
+  <Border Grid.Column="2" Background="#1A222E" BorderBrush="#2A3545" BorderThickness="1" CornerRadius="17">
+   <Grid Margin="23,22,23,22">
+    <Grid.RowDefinitions>
+     <RowDefinition Height="48"/><RowDefinition Height="116"/><RowDefinition Height="222"/><RowDefinition/>
+    </Grid.RowDefinitions>
+    <Border CornerRadius="11" Padding="4" Background="#10161F">
+     <UniformGrid Columns="2">
+      <Button x:Name="Captain" FontSize="15" Content="我是队长" BorderThickness="0"/>
+      <Button x:Name="Guest" FontSize="15" Content="加入好友" BorderThickness="0"/>
+     </UniformGrid>
+    </Border>
+    <Grid Grid.Row="1">
+     <StackPanel VerticalAlignment="Center">
+      <StackPanel Orientation="Horizontal"><TextBlock Text="01" Style="{StaticResource num}"/><TextBlock x:Name="Ready" Style="{StaticResource section}" Text="准备地图"/></StackPanel>
+      <TextBlock x:Name="MapState" Margin="0,10,0,0" FontSize="14" Foreground="{StaticResource muted}"/>
+     </StackPanel>
+     <Button x:Name="Workshop" HorizontalAlignment="Right" Height="41" Content="打开工坊 ↗" ToolTip="在 Steam 中查看并订阅这张地图"/>
+     <Border Background="#303C4D" VerticalAlignment="Bottom" Height="1"/>
+    </Grid>
+    <Grid Grid.Row="2" Margin="0,21,0,0">
+     <StackPanel>
+      <StackPanel Orientation="Horizontal"><TextBlock Text="02" Style="{StaticResource num}"/><TextBlock x:Name="TeamTitle" Style="{StaticResource section}"/></StackPanel>
+      <TextBlock x:Name="TeamHint" Style="{StaticResource sub}" Margin="0,7,0,0"/>
+      <Button x:Name="Launch" Height="50" Style="{StaticResource primary}" Margin="0,15,0,0">
+       <StackPanel Orientation="Horizontal">
+        <Path Data="M0,0 L13,8 0,16Z" Fill="#142120" Margin="0,0,11,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="LaunchText" Text="启动 CS2"/>
+       </StackPanel>
+      </Button>
+      <Grid Height="42" Margin="0,10,0,0">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Button x:Name="Friends" ToolTip="打开 Steam 好友列表，不会自动发送消息">
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE716;" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Steam 好友"/></StackPanel>
+       </Button>
+       <Button Grid.Column="2" x:Name="Message"/>
+      </Grid>
+     </StackPanel>
+     <Border Background="#303C4D" Height="1" VerticalAlignment="Bottom"/>
+    </Grid>
+    <Grid Grid.Row="3" Margin="0,21,0,0">
+     <StackPanel>
+      <StackPanel Orientation="Horizontal"><TextBlock Text="03" Style="{StaticResource num}"/><TextBlock x:Name="PlayTitle" Style="{StaticResource section}"/></StackPanel>
+      <TextBlock x:Name="PlayHint" Style="{StaticResource sub}" Margin="0,9,0,0"/>
+     </StackPanel>
+     <Grid Height="39" VerticalAlignment="Bottom">
+      <Button x:Name="Relay" HorizontalAlignment="Left" Style="{StaticResource bare}" Foreground="#E4FC53" Padding="2,0"/>
+      <Button x:Name="Quick" HorizontalAlignment="Right" Style="{StaticResource bare}" Content="快速载图  ↗" Padding="2,0"/>
+     </Grid>
+    </Grid>
+   </Grid>
+  </Border>
+ </Grid>
+ <Grid Height="48" VerticalAlignment="Bottom" Margin="33,0">
+  <StackPanel x:Name="WorkshopFooter" Orientation="Horizontal" VerticalAlignment="Center">
+   <TextBlock Text="WORKSHOP" FontFamily="Bahnschrift" VerticalAlignment="Center" Foreground="#8191A7" FontSize="12"/>
+   <Button x:Name="Web" FontSize="13" FontFamily="Segoe UI" ToolTip="在浏览器打开工坊页面" Height="30" Style="{StaticResource bare}"/>
+   <Button x:Name="CopyLink" Content="复制链接" Style="{StaticResource bare}" Height="30" FontSize="12"/>
+  </StackPanel>
+  <StackPanel x:Name="BotFooter" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+   <Button x:Name="ModStatus" Style="{StaticResource bare}" Padding="1,0" Height="34" FontSize="13"/>
+   <Border Height="13" Width="1" Margin="12,0,5,0" Background="#475469"/>
+   <Button x:Name="Rotation" Content="自动换图 · 关" Style="{StaticResource bare}" Height="34" FontSize="13" ToolTip="突围和生存每通过 10 关换图，其余玩法每 10 回合换图"/>
+   <Button x:Name="NextMap" Content="下一张图  →" Style="{StaticResource bare}" Height="34" FontSize="13"/>
+   <Button x:Name="Guide" Content="项目说明  ↗" Style="{StaticResource bare}" Height="34" FontSize="13"/>
+  </StackPanel>
+  <TextBlock x:Name="Foot" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#96A5BC" FontSize="13"/>
+ </Grid>
+ <Grid x:Name="Veil" Visibility="Collapsed" Background="#BD080C13" KeyboardNavigation.TabNavigation="Cycle">
+  <Border Background="#1B2531" Padding="30" Width="572" HorizontalAlignment="Center" VerticalAlignment="Center" BorderBrush="#3B4B60" BorderThickness="1" CornerRadius="17">
+   <StackPanel>
+    <Grid>
+     <TextBlock x:Name="ModalTitle" FontWeight="Bold" FontSize="23" VerticalAlignment="Center"/>
+     <Button x:Name="Dismiss" Style="{StaticResource bare}" HorizontalAlignment="Right" Width="34" Height="34" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;" ToolTip="返回"/>
+    </Grid>
+    <TextBlock x:Name="Body" Style="{StaticResource sub}" Foreground="#D4DFEA" FontSize="15" LineHeight="27" Margin="0,17,0,0"/>
+    <StackPanel x:Name="Slots" Margin="0,12,0,0" Visibility="Collapsed"/>
+    <TextBox x:Name="Entry" Height="100" Margin="0,16,0,0"/>
+    <TextBlock x:Name="Extra" Style="{StaticResource sub}" Margin="0,12,0,0" Foreground="#BBC8DB"/>
+    <Grid Height="44" Margin="0,22,0,0">
+     <Button x:Name="Other" HorizontalAlignment="Left" MinWidth="153" Padding="16,0"/>
+     <Button x:Name="Do" Style="{StaticResource primary}" FontSize="15" Padding="20,0" MinWidth="190" HorizontalAlignment="Right"/>
+    </Grid>
+   </StackPanel>
+  </Border>
+ </Grid>
+ <Border x:Name="Toast" Visibility="Collapsed" Background="#F5E4FC53" VerticalAlignment="Bottom" HorizontalAlignment="Center" CornerRadius="12" Padding="17,12" Margin="0,0,0,21">
+  <TextBlock x:Name="Status" FontSize="15" FontWeight="DemiBold" TextWrapping="Wrap" MaxWidth="740" Foreground="#0B151D"/>
+ </Border>
+</Grid>

@@ -1,0 +1,20 @@
+# Local build and test output
+bin/
+obj/
+.vs/
+screens/
+*.exe
+*.pdb
+*.user
+*.suo
+*.runtimeconfig.json
+*.deps.json
+*.dll
+!server/HideoutRoom.dll
+
+# Local sessions and backups
+.session
+.hideout-v4-*/
+gameinfo.gi*
+*.log
+*.bak
