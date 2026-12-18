@@ -86,7 +86,8 @@ static partial class Client
         Check(Clock("refresh")=="OK" && Send("poll")==state,"heartbeat resumes");
         Check(Send("6|map|4312311|0")==state && Clock("take")=="6|map|4312311|0","next fresh request can be applied");
         state=Send("poll");
-        foreach (string pair in new[]{"7|ctadd|4312311|0","8|tsub|4312311|0","9|gun21|0001211|1"})
+        foreach (string pair in new[]{"7|ctadd|4312311|0","8|tsub|4312311|0","9|gun21|0001211|1",
+            "10|allyadd|0004202|0","11|allysub|0004202|0","12|enemyadd|0004202|0","13|enemysub|0004202|0"})
         {
             Check(Send(pair)==state && Clock("take")==pair,"one quick action "+pair);
             state=Send("poll");

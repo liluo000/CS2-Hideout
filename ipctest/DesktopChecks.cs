@@ -33,9 +33,9 @@ static partial class Client
     static void DesktopRoundTrips()
     {
         Check(Clock("refresh")=="OK","resume mock clock");
-        int ack=9;
+        int ack=13;
         var original=RoomState.Fetch(key,"poll");
-        Check(original!=null && original.Ack==ack && original.Plan.Code()=="0001211","desktop receives existing room");
+        Check(original!=null && original.Ack==ack && original.Plan.Code()=="0004202","desktop receives existing room");
         foreach (string code in new[]{"0004100","0005324","1112323","2201212","3313001","4415124"})
         {
             var plan=BotPlan.Decode(code,code[0]!='0');
@@ -53,8 +53,14 @@ static partial class Client
             Check(retry!=null && Same(plan,retry.Plan) && Clock("take")=="EMPTY","retry id leaves plan unchanged "+code);
         }
         var single=RoomState.Parse("1|已开局|0|1|5||0004202|0|单排|1|4");
-        Check(single!=null && single.CTBots==1 && single.TBots==4 && single.People==1,"live solo roster");
-        foreach (var bad in new[]{"1|5","-1|0","2|3|0","0|2147483647","one|3"})
+        Check(single!=null && single.CTBots==1 && single.TBots==4 && single.People==1 && single.Side==0,"live solo roster");
+        var switched=RoomState.Parse("1|已开局|0|1|3||0003202|0|下半场|3|0|1");
+        Check(switched!=null && switched.Side==1 && switched.Plan.Side==0 && switched.CTBots==3,"live side distinct from opening side");
+        foreach(var wrong in new[]{"2","-1","","00","X","1|0"})
+            Check(RoomState.Parse("1|ok|0|1|3||0003202|0|test|3|0|"+wrong)==null,"invalid live side");
+        var opening=RoomState.Parse("1|ok|0|1|5||0004202|0|test|2|3|0");
+        Check(opening!=null && opening.Side==0 && opening.CTBots==2 && opening.TBots==3,"valid opening team counts and live side");
+        foreach (var bad in new[]{"1|5","-1|0","2|3|0|1","2|4|0","0|2147483647","one|3"})
             Check(RoomState.Parse("1|ok|0|1|5||0004202|0|test|"+bad)==null,"invalid team counts");
         var waiting=RoomState.Parse("0|等待房间|-1|0|0|||0|准备中");
         Check(waiting!=null && waiting.Arena==-1 && waiting.Plan==null,"desktop accepts waiting state");
