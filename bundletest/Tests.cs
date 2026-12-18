@@ -296,6 +296,37 @@ internal static class BundleTests
         else Console.WriteLine("Symlink privilege unavailable. Link tests skipped.");
         Directory.Delete(other,false); Clean();
     }
+    static void DeepPaths()
+    {
+        string home=root;
+        string nested=Path.Combine(home,new string('q',Math.Max(8,129-home.Length)));
+        Directory.CreateDirectory(GamePath.ForIO(nested));
+        root=nested;
+        try
+        {
+            string deep="addons/"+new string('d',122)+"/library.dll";
+            var package=Build(deep);
+            string file=GamePath.Child(root,deep);
+            Check(P(deep).Length>=260,"test fixture exercises a path beyond MAX_PATH");
+            Install(-1,package);
+            Check(File.ReadAllText(file)=="extra","long component extracted");
+            using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Block(Remove,"locked long component");
+            Check(Bundle.Present(root),"locked long path can be retried");
+            Remove(); Clean();
+            // An existing different DLL in the deep directory must not be overwritten.
+            string folder=Path.GetDirectoryName(file);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(file,"original");
+            Block(()=>Install(-1,package),"long component conflict");
+            Check(!Bundle.Present(root) && File.ReadAllText(file)=="original","deep conflict untouched");
+            File.Delete(file); Directory.Delete(folder,false);
+            Directory.Delete(GamePath.Child(root,"addons"),false);
+            Clean();
+        }
+        finally { root=home; }
+        Directory.Delete(GamePath.ForIO(nested),false);
+    }
     static void Full(Stream source)
     {
         var clock=Stopwatch.StartNew();
@@ -315,7 +346,7 @@ internal static class BundleTests
         Directory.CreateDirectory(root);
         try
         {
-            core=Build(); Validations(); FreshAndExisting(); Recovery(); Links();
+            core=Build(); Validations(); FreshAndExisting(); Recovery(); Links(); DeepPaths();
             using(var src=typeof(BundleTests).Assembly.GetManifestResourceStream("Core.zip"))
             {
                 if (src!=null) Full(src);
