@@ -45,7 +45,7 @@ static partial class Client
         if (ready==null) throw new Exception("Mock host failed to start.");
         var header=ready.Split(' ');
         key=header[1];
-        Check(header[0]=="READY" && key.Length==64 && int.Parse(header[2])==13,"Host identity and session checks: "+header[2]);
+        Check(header[0]=="READY" && key.Length==64 && int.Parse(header[2])==16,"Host identity and session checks: "+header[2]);
         string initial=Send("poll");
         Check(initial=="0|等待队长|0|2|0|[A:1:123456789:54321]||0|测试房间","ASCII request, UTF8 state and synthetic relay");
         DesktopInitial();
@@ -56,6 +56,7 @@ static partial class Client
         Check(Query(key+"|1|tune|0205304|0\r\npoll\r\n")=="DENY","second line in same request rejected");
         foreach (string bad in new[]{
             "", "poll|extra","0|start|0205304|0","-1|start|0205304|0","2147483648|start|0205304|0",
+            "1|ctadd;quit|0205304|0","1|gun30|0205304|0","1|gun-1|0205304|0","1|style3|0205304|0",
             "1|hello|0205304|0","1|start|5205304|0","1|start|0505304|0","1|start|0225304|0",
             "1|start|0200304|0","1|start|0206304|0","1|start|0205404|0","1|start|0205334|0",
             "1|start|0205305|0","1|start|0205304|2","1|tune|0205304|1|extra",
@@ -85,6 +86,11 @@ static partial class Client
         Check(Clock("refresh")=="OK" && Send("poll")==state,"heartbeat resumes");
         Check(Send("6|map|4312311|0")==state && Clock("take")=="6|map|4312311|0","next fresh request can be applied");
         state=Send("poll");
+        foreach (string pair in new[]{"7|ctadd|4312311|0","8|tsub|4312311|0","9|gun21|0001211|1"})
+        {
+            Check(Send(pair)==state && Clock("take")==pair,"one quick action "+pair);
+            state=Send("poll");
+        }
         Check(Query(key+"|"+new string('z',112)+"\n")==null,"oversize input closed");
         Check(Send("poll")==state,"reconnected after oversized input");
         Check(Query(key+"|poll")==null,"no newline times out without execution");

@@ -33,9 +33,9 @@ static partial class Client
     static void DesktopRoundTrips()
     {
         Check(Clock("refresh")=="OK","resume mock clock");
-        int ack=6;
+        int ack=9;
         var original=RoomState.Fetch(key,"poll");
-        Check(original!=null && original.Ack==ack && original.Plan.Code()=="4312311","desktop receives existing room");
+        Check(original!=null && original.Ack==ack && original.Plan.Code()=="0001211","desktop receives existing room");
         foreach (string code in new[]{"0004100","0005324","1112323","2201212","3313001","4415124"})
         {
             var plan=BotPlan.Decode(code,code[0]!='0');
@@ -52,6 +52,10 @@ static partial class Client
             var retry=RoomState.Fetch(key,ack+"|tune|0303322|1");
             Check(retry!=null && Same(plan,retry.Plan) && Clock("take")=="EMPTY","retry id leaves plan unchanged "+code);
         }
+        var single=RoomState.Parse("1|已开局|0|1|5||0004202|0|单排|1|4");
+        Check(single!=null && single.CTBots==1 && single.TBots==4 && single.People==1,"live solo roster");
+        foreach (var bad in new[]{"1|5","-1|0","2|3|0","0|2147483647","one|3"})
+            Check(RoomState.Parse("1|ok|0|1|5||0004202|0|test|"+bad)==null,"invalid team counts");
         var waiting=RoomState.Parse("0|等待房间|-1|0|0|||0|准备中");
         Check(waiting!=null && waiting.Arena==-1 && waiting.Plan==null,"desktop accepts waiting state");
         var invalidRelay=RoomState.Parse("1|ok|1|2|3|[A:1:4294967296:1]|0103121|1|test");

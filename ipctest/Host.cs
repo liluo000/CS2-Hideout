@@ -34,6 +34,10 @@ static class Host
             Check(refused,"invalid key accepted");
         }
         string key=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+        var seeded=HideoutShared.RoomActions.Seed(key,"1004202",true);
+        Check(Plan.Decode(HideoutShared.RoomActions.InitialCode(seeded))?.Code=="1004202" && seeded.EndsWith("1"),"start independently of desktop heartbeat");
+        Check(Plan.Decode(HideoutShared.RoomActions.InitialCode(new string('0',64)))==null,"legacy key cannot autostart");
+        Check(Plan.Decode(HideoutShared.RoomActions.InitialCode(HideoutShared.RoomActions.Seed(key,"5204202",false)))==null,"invalid boot mode denied");
         using var server=new Channel(key);
         string state=$"0|等待队长|0|2|0|{relay}||0|测试房间";
         server.Publish(state);

@@ -24,7 +24,7 @@ if (!$CSSRoot -or !(Test-Path -LiteralPath "$CSSRoot\dotnet\dotnet.exe" -PathTyp
 $CSSRoot=(Resolve-Path -LiteralPath $CSSRoot).Path
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
-    & .\roslyn.ps1 -Sources @('server\Channel.cs','ipctest\Host.cs') -OutputFile 'ipctest\Host.dll' -Program -CSSRoot $CSSRoot
+    & .\roslyn.ps1 -Sources @('server\Channel.cs','server\Actions.cs','ipctest\Host.cs') -OutputFile 'ipctest\Host.dll' -Program -CSSRoot $CSSRoot
     $fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
     & "$fx\csc.exe" /nologo /langversion:5 /platform:x64 /optimize+ /target:exe /codepage:65001 /out:ipctest\Client.exe ipctest\Client.cs ipctest\DesktopChecks.cs Link.cs BotPlan.cs Party.cs
     if ($LASTEXITCODE -ne 0) { throw 'Client compile failed.' }
