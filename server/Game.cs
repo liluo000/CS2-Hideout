@@ -1,5 +1,6 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Entities.Constants;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -12,6 +13,7 @@ internal sealed class Challenge
 {
     internal const int Normal = 0, Duo = 1, RandomArms = 2, Waves = 3, Infection = 4;
     internal const int InfectionSeconds = 90;
+    internal const int Half = 12, Regulation = Half * 2;
     internal static readonly string[] Titles = ["经典人机", "双人突围", "随机武器", "无尽生存", "感染模式"];
     internal static readonly string[] Weapons = ["deagle", "awp", "xm1014", "ssg08", "knife", "ak47", "nova",
         "p90", "glock", "m4a1", "negev", "taser", "mp9", "famas"];
@@ -20,6 +22,15 @@ internal sealed class Challenge
     internal int Stage { get; private set; } = 1;
     internal int Rounds { get; private set; }
     internal int Wins { get; private set; }
+    internal bool MatchOver => Wins > Half || Rounds - Wins > Half || Rounds >= Regulation;
+    internal void ResetScore() => Rounds = Wins = 0;
+    internal void RecoverScore(int played, int ours, int theirs)
+    {
+        if (played <= Rounds || played >= Regulation || ours + theirs != played ||
+            ours < Wins || theirs < Rounds - Wins || ours > Half || theirs > Half) return;
+        Rounds = played;
+        Wins = ours;
+    }
     internal int WeaponIndex { get; private set; } = -1;
     internal bool RescueUsed;
     internal int Boss = -1;
@@ -34,13 +45,18 @@ internal sealed class Challenge
     internal void RecordSpawn(int id) => spawnGuns[id] = Loadout;
     internal string TakeGun(int id) => spawnGuns.Remove(id,out string? gun) ? gun : "";
     private readonly HashSet<int> allies = [];
+    private readonly HashSet<int> knownBots = [];
     internal void ResetRoster()
     {
         ManualBase = null; Friends = 0; allies.Clear();
     }
-    internal void Tune(Plan old, Plan updated)
+    internal void Tune(Plan old, Plan updated, int capacity, int humans)
     {
-        if (old.Count != updated.Count) ManualBase = null;
+        if (old.Count == updated.Count) return;
+        // A human may have displaced a bot since the last manual edit. An
+        // enemy-only edit must not refill that vacated ally slot.
+        if (old.Mode == Normal) Friends = AllyCount(old, capacity, humans);
+        ManualBase = null;
     }
     internal int AllyCount(Plan p, int capacity, int humans) => p.Mode != Normal ? 0 :
         Math.Clamp(Math.Min(10 - humans, capacity - humans - EnemyCount(p, capacity, humans)), 0, Friends);
@@ -61,7 +77,9 @@ internal sealed class Challenge
             Friends = own+delta;
             return null;
         }
-        int baseline = ManualBase ?? p.Count;
+        // In classic mode the visible target can be below the saved plan
+        // after a late join. Challenges still protect automatic reinforcements.
+        int baseline = p.Mode == Normal ? enemy : ManualBase ?? p.Count;
         if (baseline+delta < 1)
             return enemy > 1 ? "敌方基数最低为 1，关卡增援不能移除" : "至少保留 1 名敌人";
         if (enemy+delta > 10) return "敌方已满，每队最多 10 人";
@@ -73,15 +91,23 @@ internal sealed class Challenge
             ManualBase = previous;
             return "受关卡增援或房间人数限制，无法继续调整";
         }
+        if (p.Mode == Normal) Friends = own;
         return null;
+    }
+    private void ObserveBots(IEnumerable<int> ids)
+    {
+        knownBots.Clear();
+        knownBots.UnionWith(ids);
     }
     internal void AssignAllies(IEnumerable<(int id, bool onOurSide)> players, int target, int enemy)
     {
-        // Preserve earlier assignments. The engine may remove an arbitrary bot
-        // on quota reduction, so reselect from the remaining roster if needed.
-        if (target == 0) { allies.Clear(); return; }
+        // Preserve established allies and correct placements. If an ally
+        // spawned on the wrong side, prefer the actual arrival to any
+        // existing enemy. A reused ID need not be numerically larger.
+        if (target == 0) { allies.Clear(); ObserveBots(players.Select(x=>x.id)); return; }
         var sorted = players.OrderByDescending(x => allies.Contains(x.id))
-            .ThenByDescending(x => x.onOurSide).ThenByDescending(x => x.id).ToArray();
+            .ThenByDescending(x => x.onOurSide).ThenBy(x => knownBots.Contains(x.id)).ToArray();
+        ObserveBots(sorted.Select(x=>x.id));
         int already = sorted.Count(c=>c.onOurSide || allies.Contains(c.id));
         int available = Math.Max(already, sorted.Length - enemy);
         allies.Clear();
@@ -96,7 +122,7 @@ internal sealed class Challenge
     internal void Forget(int id)
     {
         Turned.Remove(id); DeadUntil.Remove(id); existingBots.Remove(id); allies.Remove(id);
-        spawnGuns.Remove(id);
+        spawnGuns.Remove(id); knownBots.Remove(id);
     }
     private readonly HashSet<int> existingBots = [];
     private float reinforcementDeadline;
@@ -127,9 +153,10 @@ internal sealed class Challenge
     internal int EnemyCount(Plan p, int capacity, int humans)
     {
         int extra = p.Mode switch { Duo => (Stage-1)/2, Waves => Stage-1, _ => 0 };
-        // Casual maps have ten spawn positions on a side. Leave one slot for a
-        // late human when possible. Converted players share infected-team slots.
-        int room = Math.Max(1, capacity - humans - (capacity > 10 && p.Mode != Normal ? 1 : 0));
+        // Respect the mode's actual server capacity. Converted players share
+        // infected-team slots. Leave space for a late human in challenge modes.
+        int room = Math.Max(0, capacity - humans);
+        if (room > 1 && capacity > 10 && p.Mode != Normal) room--;
         int oneTeam = p.Mode == Infection ? Math.Max(1, 10 - Turned.Count) : 10;
         return Math.Min(Math.Min(room, oneTeam), (ManualBase ?? p.Count) + extra);
     }
@@ -154,6 +181,7 @@ internal sealed class Challenge
     {
         Rounds++;
         if (won) Wins++;
+        if (mode == Normal) return MatchOver;
         if (!Shop(mode)) return Rounds % 10 == 0;
         if (!won)
         {
@@ -190,7 +218,7 @@ internal sealed class Challenge
         Waves => $"第 {Stage} 波" + (IsBoss(mode) ? " · 首领" : ""),
         RandomArms => $"随机 · {WeaponName}",
         Infection => "感染",
-        _ => "合作"
+        _ => "竞技"
     };
 }
 
@@ -200,6 +228,67 @@ public sealed partial class Room : BasePlugin
     private enum PlayState { Off, Restart, Freeze, Live, Ended }
     private PlayState phase;
     private Plan? currentGame;
+    // Keep the original plan for saved presets, tuning and a new match. Only
+    // roster operations and the live display follow the side for this half.
+    private bool secondHalf, sawNativeScore;
+    private Plan? ActiveGame => secondHalf && currentGame is { Mode:Challenge.Normal } p
+        ? p with { Side = 1-p.Side } : currentGame;
+    private static void CompetitiveDefaults()
+    {
+        Send($"mp_maxrounds {Challenge.Regulation};mp_halftime 1;mp_match_can_clinch 1;mp_overtime_enable 0;" +
+             "mp_startmoney 800;mp_free_armor 0;mp_defuser_allocation 0");
+    }
+    private void ResetMatch()
+    {
+        // A new match on the same map keeps the player's bot/loadout choices.
+        challenge.ResetScore();
+        secondHalf = sawNativeScore = rotateNow = false;
+        lastQuota = -1;
+        bootTicks = recoveries = 0;
+    }
+    private bool NativeReset(CCSGameRules? rules)
+    {
+        if (rules == null || rules.WarmupPeriod) return false;
+        if (rules.TotalRoundsPlayed > 0)
+        {
+            sawNativeScore = true;
+            return false;
+        }
+        if (challenge.Rounds == 0 || rules.TotalRoundsPlayed != 0) return false;
+        // A round counter can briefly lag the score. A positive team score
+        // rules out a reset, even if a side swap is currently under way.
+        var teams = Utilities.FindAllEntitiesByDesignerName<CCSTeam>("cs_team_manager")
+            .Where(x => x.IsValid && x.TeamNum is 2 or 3).ToArray();
+        if (teams.Any(x=>x.Score != 0)) return false;
+        return sawNativeScore || (teams.Any(x=>x.TeamNum==2) && teams.Any(x=>x.TeamNum==3));
+    }
+    private void PrepareSides()
+    {
+        if (currentGame is not { Mode:Challenge.Normal }) return;
+        // A prestart is the first safe moment to follow CS2's side swap.
+        // Never reverse players while the last round is still being scored.
+        var rules = Rules();
+        // Some locally installed configs run late. Repair before players
+        // spawn, without stripping bought items or resetting a live score.
+        if ((ConVar<int>.Find("mp_maxrounds")?.Value ?? Challenge.Regulation) != Challenge.Regulation ||
+            (ConVar<int>.Find("mp_free_armor")?.Value ?? 0) != 0 ||
+            (ConVar<int>.Find("mp_defuser_allocation")?.Value ?? 0) != 0 ||
+            (ConVar<int>.Find("mp_startmoney")?.Value ?? 800) != 800)
+            CompetitiveDefaults();
+        if (NativeReset(rules) || (challenge.MatchOver && rules is not { WarmupPeriod:true }))
+        {
+            ResetMatch();
+            return;
+        }
+        if (rules is { WarmupPeriod:true } or { GameRestart:true }) return;
+        if (!secondHalf && (challenge.Rounds >= Challenge.Half ||
+            (phase != PlayState.Restart && rules != null &&
+             rules.TotalRoundsPlayed >= Challenge.Half && rules.TotalRoundsPlayed < Challenge.Regulation)))
+        {
+            secondHalf = true;
+            lastQuota = -1;
+        }
+    }
     private Challenge challenge = new();
     private readonly HashSet<int> equipped = [];
     private float infectionEnd, lastNotice, lastCensus, restartAt;
@@ -222,6 +311,15 @@ public sealed partial class Room : BasePlugin
         player is { IsValid:true, IsHLTV:false } && player.UserId is >= 0 &&
         player.Team is CsTeam.Terrorist or CsTeam.CounterTerrorist;
     private static CCSPlayerController[] Roster() => Utilities.GetPlayers().Where(Playing).ToArray();
+    private static CCSPlayerController[] Roster(out int capacity)
+    {
+        // Spectators and connecting humans occupy server slots, but do not
+        // consume positions on either team. Use one snapshot for both counts.
+        var clients = Utilities.GetPlayers();
+        int reserved = clients.Count(c => c is { IsValid:true, IsHLTV:false, IsBot:false } && !Playing(c));
+        capacity = Math.Max(0, Server.MaxPlayers - reserved);
+        return clients.Where(Playing).ToArray();
+    }
     private static CCSGameRules? Rules() => Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
         .FirstOrDefault(x=>x.IsValid)?.GameRules;
     private void JoinHumans(Plan p)
@@ -248,28 +346,48 @@ public sealed partial class Room : BasePlugin
             }
         }
     }
-    private void AssignTeams(Plan p, CCSPlayerController[] players)
+    private void AssignTeams(Plan p, CCSPlayerController[] players, int capacity)
     {
         var bots = players.Where(c=>c.IsBot).Select(c=>(Id(c),c.Team == HumanTeam(p)));
         int humans = players.Count(c=>!c.IsBot);
-        challenge.AssignAllies(bots,challenge.AllyCount(p,Server.MaxPlayers,humans),
-                               challenge.EnemyCount(p,Server.MaxPlayers,humans));
+        challenge.AssignAllies(bots,challenge.AllyCount(p,capacity,humans),
+                               challenge.EnemyCount(p,capacity,humans));
     }
     private static int Id(CCSPlayerController player) => player.UserId ?? -1;
     private static void Notice(string message) => Server.PrintToChatAll(" [藏猫行动] " + message);
     private static void Send(string commands) => Server.ExecuteCommand(commands);
 
+    private HookResult ConsoleAdd(CCSPlayerController? caller, CommandInfo command, string action)
+    {
+        // Only a running private listen server is managed here. The engine
+        // reports its console as null, and the listen player occupies slot 0.
+        // Never promote a guest's command to a privileged roster change.
+        if (!started || ending || changing != null || ActiveGame is not { Mode: Challenge.Normal } ||
+            command.ArgCount != 1 ||
+            (caller != null && caller is not { IsValid:true, IsBot:false, IsHLTV:false, Slot:0 }))
+            return HookResult.Continue;
+
+        // Change the saved target before adding a bot. Otherwise the next
+        // roster check moves the new ally to the other team or drops it.
+        string response = Quick(action);
+        command.ReplyToCommand("[藏猫行动] " + response);
+        return HookResult.Handled;
+    }
+
     private void GameLoad()
     {
+        AddCommandListener("bot_add_ct", (player, command) => ConsoleAdd(player,command,"ctadd"), HookMode.Pre);
+        AddCommandListener("bot_add_t", (player, command) => ConsoleAdd(player,command,"tadd"), HookMode.Pre);
         RegisterEventHandler<EventRoundPrestart>((_,_) =>
         {
             // SwitchTeam keeps the live pawn's location and weapons. Reunite
             // the party before CS2 picks its spawn points, including former
             // infected players. Spectators and unassigned clients stay put.
-            if (currentGame is { } plan)
+            PrepareSides();
+            if (ActiveGame is { } plan)
             {
-                var active = Roster();
-                AssignTeams(plan, active);
+                var active = Roster(out int capacity);
+                AssignTeams(plan, active, capacity);
                 foreach (var c in active)
                 {
                     var target = Team(challenge.TargetSide(plan, Id(c), c.IsBot, beforeSpawn:true));
@@ -282,7 +400,7 @@ public sealed partial class Room : BasePlugin
         RegisterEventHandler<EventRoundFreezeEnd>((_,_) => { OpenRound(); return HookResult.Continue; });
         RegisterEventHandler<EventRoundEnd>((ev,_) =>
         {
-            if (currentGame is { } p && phase == PlayState.Live && (ev.Winner == 2 || ev.Winner == 3))
+            if (ActiveGame is { } p && phase == PlayState.Live && (ev.Winner == 2 || ev.Winner == 3))
                 EndRound(p, ev.Winner == (int)HumanTeam(p));
             return HookResult.Continue;
         });
@@ -303,7 +421,7 @@ public sealed partial class Room : BasePlugin
             {
                 entered.Add(Id(human)); firstSpawn.Remove(Id(human));
             }
-            if (phase != PlayState.Live || currentGame is not { } p || ev.Userid is not { IsValid:true } dead ||
+            if (phase != PlayState.Live || ActiveGame is not { } p || ev.Userid is not { IsValid:true } dead ||
                 !Playing(dead)) return HookResult.Continue;
             equipped.Remove(Id(dead));
             if (dead.IsBot) challenge.MarkFallen(Id(dead));
@@ -350,7 +468,7 @@ public sealed partial class Room : BasePlugin
         if (ConVar<float>.Find("sv_gravity") is { } g && Math.Abs(g.Value-230f)<0.01f)
             g.Value=gravity;
         previousGravity=null;
-        Send("mp_give_player_c4 1;mp_buytime 45");
+        Send("mp_give_player_c4 1;mp_buytime 20");
     }
     private string Scouts(bool enable)
     {
@@ -373,7 +491,7 @@ public sealed partial class Room : BasePlugin
         var old = currentGame;
         bool? original = oldIgnoreWins;
         oldIgnoreWins = null;
-        phase = PlayState.Off; currentGame = null; challenge = new();
+        phase = PlayState.Off; currentGame = null; challenge = new(); secondHalf = sawNativeScore = false;
         equipped.Clear(); joining.Clear(); entered.Clear(); firstSpawn.Clear();
         lastQuota = -1; hadSurvivor = firstPlayerJoined = false;
         bootTicks = recoveries = lastFriendly = 0;
@@ -390,19 +508,28 @@ public sealed partial class Room : BasePlugin
     }
     private string Quick(string action)
     {
-        if (currentGame is not { } p || phase == PlayState.Off) return "请先应用开局";
+        if (ActiveGame is not { } p || phase == PlayState.Off) return "请先应用开局";
         if (action == "restart")
         {
+            if (p.Mode == Challenge.Normal)
+            {
+                ResetMatch();
+                p = currentGame!;
+            }
             phase = PlayState.Restart;
             rotateNow = false;
             bootTicks = recoveries = 0;
             LaunchRound(p);
-            return "正在重开本轮，保留手调人数";
+            return p.Mode == Challenge.Normal ? "重开比赛，比分清零，保留手调人数" : "正在重开本轮，保留手调人数";
         }
-        var players = Roster();
-        var error = challenge.Change(action,p,Server.MaxPlayers,players.Count(c=>!c.IsBot));
+        var players = Roster(out int capacity);
+        // A previous bot or replacement may have arrived since the last tick.
+        // Account for it before changing the target, even for rapid additions.
+        if (p.Mode == Challenge.Normal && action is "ctadd" or "tadd")
+            AssignTeams(p, players, capacity);
+        var error = challenge.Change(action,p,capacity,players.Count(c=>!c.IsBot));
         if (error != null) return error;
-        ApplyBots(p,false,force:true);
+        ApplyBots(p,false,force:true,addSide:action switch { "ctadd"=>0, "tadd"=>1, _=>null });
         int enemy = lastQuota-lastFriendly;
         string reply = action == "clear" ? "已清空我方人机，敌方恢复方案" :
             $"人机目标 CT {(p.Side==0 ? lastFriendly : enemy)} / T {(p.Side==1 ? lastFriendly : enemy)}";
@@ -432,13 +559,17 @@ public sealed partial class Room : BasePlugin
                 throw new InvalidOperationException("请先开始一局。");
             if (p.Mode != previous.Mode || p.Side != previous.Side || p.Arena != previous.Arena)
                 throw new InvalidOperationException("换玩法、地图或阵营请使用重新开局。");
-            challenge.Tune(previous,p);
-            ApplyBots(p, true); currentGame = p;
+            var active = Roster(out int capacity);
+            challenge.Tune(previous,p,capacity,active.Count(c=>!c.IsBot));
+            currentGame = p;
+            p = ActiveGame!;
+            ApplyBots(p, true);
             Notice($"调整敌人至 {lastQuota-lastFriendly} 名，难度用于新加入的机器人。");
             Publish(p, Roster());
             return;
         }
         if (action is not ("start" or "next" or "reset")) throw new InvalidOperationException("无效操作。");
+        if (action == "next" && p.Mode == Challenge.Normal) return;
         if (currentGame == null && ConVar<bool>.Find("mp_ignore_round_win_conditions") is { } rule)
             oldIgnoreWins = rule.Value;
         if (currentGame == null && ConVar<bool>.Find("bot_join_after_player") is { } wait)
@@ -450,7 +581,7 @@ public sealed partial class Room : BasePlugin
         // only skip intermission, never apply a second stage increment.
         if (advance) challenge.Advance(p.Mode, phase == PlayState.Ended);
         else challenge = new Challenge();
-        currentGame = p; phase = PlayState.Restart; equipped.Clear();
+        currentGame = p; phase = PlayState.Restart; equipped.Clear(); secondHalf = sawNativeScore = false;
         rotateNow = false; lastCensus = 0; bootTicks = recoveries = 0;
         string human = p.Side == 0 ? "CT" : "T";
         string enemy = p.Side == 0 ? "T" : "CT";
@@ -460,13 +591,33 @@ public sealed partial class Room : BasePlugin
         // relying on protected loadout commands.
         Send("bot_allow_rogues 0;bot_allow_grenades 0;bot_eco_limit 2800;bot_auto_follow 0;" +
              "bot_defer_to_human_items 0;bot_defer_to_human_goals 0");
-        Send("mp_autoteambalance 0;mp_limitteams 0;mp_halftime 0;mp_friendlyfire 0;mp_freezetime 4;" +
-             "mp_respawn_on_death_ct 0;mp_respawn_on_death_t 0;mp_maxrounds 0;mp_timelimit 0;" +
-             "mp_match_can_clinch 0;mp_overtime_enable 0;mp_roundtime_defuse 3;mp_roundtime 3");
-        Send($"mp_humanteam {(plague ? "any" : human)};mp_ignore_round_win_conditions {(plague ? 1 : 0)};" +
-             $"mp_buytime {(locked ? 0 : 45)};mp_death_drop_gun {(locked ? 0 : 1)};" +
+        Send("mp_autoteambalance 0;mp_limitteams 0;mp_respawn_on_death_ct 0;mp_respawn_on_death_t 0;" +
+             "mp_timelimit 0;mp_overtime_enable 0;mp_halftime_pausetimer 0");
+        Send($"mp_ignore_round_win_conditions {(plague ? 1 : 0)};mp_death_drop_gun {(locked ? 0 : 1)};" +
              $"mp_buy_allow_guns {(locked ? 0 : 255)};mp_buy_allow_grenades {(locked ? 0 : 1)};" +
-             $"mp_give_player_c4 {(p.Mode <= Challenge.Duo ? 1 : 0)};mp_startmoney {(Challenge.Shop(p.Mode) ? 2500 : 1000)}");
+             $"mp_give_player_c4 {(p.Mode <= Challenge.Duo ? 1 : 0)}");
+        if (p.Mode == Challenge.Normal)
+        {
+            // The engine loads competitive.cfg before this point. Reassert
+            // match and economy settings after local/offline bot configs.
+            CompetitiveDefaults();
+            Send("mp_humanteam any;" +
+                 "mp_roundtime 1.92;mp_roundtime_defuse 1.92;mp_roundtime_hostage 1.92;mp_c4timer 40");
+            Send("mp_maxmoney 16000;mp_afterroundmoney 0;mp_starting_losses 1;" +
+                 "mp_buytime 20;mp_buy_anywhere 0;mp_freezetime 15");
+            Send("mp_playercashawards 1;mp_teamcashawards 1;cash_team_bonus_shorthanded 1000;" +
+                 "mp_friendlyfire 1;mp_solid_teammates 1;mp_drop_knife_enable 0;mp_forcecamera 1");
+            Send("sv_enablebunnyhopping 0;sv_autobunnyhopping 0;sv_jump_spam_penalty_time 0.015625;" +
+                 "sv_timebetweenducks 0.4;sv_staminajumpcost 0.08;sv_standable_normal 0.7");
+        }
+        else
+        {
+            // Challenges must span multiple rounds, even with rotation off.
+            Send("mp_maxrounds 100;mp_match_can_clinch 0;mp_halftime 0;mp_friendlyfire 0;" +
+                 "mp_freezetime 4;mp_roundtime_defuse 3;mp_roundtime 3");
+            Send($"mp_humanteam {(plague ? "any" : human)};mp_buytime {(locked ? 0 : 45)};" +
+                 $"mp_startmoney {(Challenge.Shop(p.Mode) ? 2500 : 1000)}");
+        }
         Send($"bot_auto_vacate 1;bot_join_after_player 0;bot_quota_mode normal;bot_kick;bot_join_team {enemy}");
         if(previousGravity.HasValue) Send("mp_give_player_c4 0;mp_buytime 0");
         LaunchRound(p);
@@ -478,12 +629,12 @@ public sealed partial class Room : BasePlugin
         Send("mp_warmup_pausetimer 0;mp_warmup_end;mp_restartgame 1");
         summary = Challenge.Titles[p.Mode] + " · 正在入队";
     }
-    private void ApplyBots(Plan p, bool tune, bool force = false)
+    private void ApplyBots(Plan p, bool tune, bool force = false, int? addSide = null)
     {
-        var players = Roster();
+        var players = Roster(out int capacity);
         int humans = players.Count(x=>!x.IsBot);
-        int friendly = challenge.AllyCount(p,Server.MaxPlayers,humans);
-        int target = challenge.EnemyCount(p, Server.MaxPlayers, humans) + friendly;
+        int friendly = challenge.AllyCount(p,capacity,humans);
+        int target = challenge.EnemyCount(p, capacity, humans) + friendly;
         int present = players.Length-humans;
         if (target != lastQuota && phase == PlayState.Live && p.Mode != Challenge.Infection)
             challenge.ExpectBots(players.Where(c=>c.IsBot).Select(Id),target,Server.CurrentTime);
@@ -496,14 +647,21 @@ public sealed partial class Room : BasePlugin
         if (force || tune || target != lastQuota || friendly != lastFriendly || present != target)
         {
             int ownNow = players.Count(c=>c.IsBot && c.Team==HumanTeam(p));
-            string side = (ownNow < friendly ? p.Side : 1-p.Side) == 0 ? "CT" : "T";
-            Send($"bot_join_after_player 0;bot_quota_mode normal;bot_join_team {side};bot_quota {target}");
+            // One explicit addition per click/command. The generic form is a
+            // different engine command, so it cannot reenter ConsoleAdd.
+            // Write the final quota last, including if CS2 changes it on add.
+            bool add = addSide.HasValue && present < target;
+            int joiningSide = add ? addSide!.Value : ownNow < friendly ? p.Side : 1-p.Side;
+            string side = joiningSide == 0 ? "CT" : "T";
+            string spawn = add ? (joiningSide == 0 ? "bot_add ct;" : "bot_add t;") : "";
+            Send($"bot_join_after_player 0;bot_quota_mode normal;bot_join_team {side};{spawn}bot_quota {target}");
         }
         lastQuota = target; lastFriendly = friendly;
     }
     private void BeginRound()
     {
-        if (currentGame is not { } p) return;
+        PrepareSides();
+        if (ActiveGame is not { } p) return;
         bootTicks = 0;
         phase = PlayState.Freeze; scoutIssued.Clear();
         challenge.Begin(p.Mode, Random.Shared);
@@ -520,7 +678,8 @@ public sealed partial class Room : BasePlugin
             Challenge.Infection => "小刀追捕。幸存者可用烟闪，躲过 90 秒获胜。被淘汰后加入感染方。",
             Challenge.Duo => "完成 10 关，失败重试当前关卡。",
             Challenge.Waves => challenge.IsBoss(p.Mode) ? "首领入场，先集火高血量敌人！" : "全员倒下将回到第 1 波。",
-            _ => "好友同队。队长可用 F8 调整对手。"
+            _ => $"我方 {(p.Side == 0 ? "CT" : "T")} · {challenge.Wins}∶{challenge.Rounds-challenge.Wins} · " +
+                 (challenge.Rounds == Challenge.Half ? "已换边，重新开始手枪局。" : "12 回合换边，先赢 13 回合获胜。")
         };
         Notice(challenge.Status(p.Mode) + " · " + detail);
         if (Challenge.Shop(p.Mode)) Notice("击杀额外 +500。聊天 !heal 1000 加血，!armor 1500 补甲，!rescue 2000 救人。");
@@ -528,11 +687,30 @@ public sealed partial class Room : BasePlugin
     }
     private void OpenRound()
     {
-        if (phase != PlayState.Freeze || currentGame is not { } p) return;
+        if (phase != PlayState.Freeze || ActiveGame is not { } p) return;
         var active = Roster();
-        if (Rules() is { WarmupPeriod:true } or { MatchWaitingForResume:true } ||
+        var rules = Rules();
+        // Some same-map restarts only publish a fresh scoreboard during freeze.
+        if (p.Mode == Challenge.Normal && NativeReset(rules))
+        {
+            ResetMatch();
+            p = ActiveGame!;
+            ApplyBots(p,false,force:true);
+        }
+        if (rules is { WarmupPeriod:true } or { MatchWaitingForResume:true } ||
             !active.Any(c=>!c.IsBot && c.Team==HumanTeam(p)) ||
             !active.Any(c=>c.IsBot && c.Team==EnemyTeam(p))) return;
+        if (p.Mode == Challenge.Normal && rules != null && rules.TotalRoundsPlayed > challenge.Rounds)
+        {
+            // Teams have finished switching at freeze end. Only trust a
+            // consistent native score if a round-end callback was missed.
+            var teams = Utilities.FindAllEntitiesByDesignerName<CCSTeam>("cs_team_manager")
+                .Where(team=>team.IsValid).ToArray();
+            var ours = teams.FirstOrDefault(team=>team.TeamNum==(byte)HumanTeam(p));
+            var theirs = teams.FirstOrDefault(team=>team.TeamNum==(byte)EnemyTeam(p));
+            if (ours != null && theirs != null)
+                challenge.RecoverScore(rules.TotalRoundsPlayed,ours.Score,theirs.Score);
+        }
         phase = PlayState.Live;
         recoveries = 0;
         // Wait until the freeze-time buying scripts have run.
@@ -548,6 +726,7 @@ public sealed partial class Room : BasePlugin
         bool clear = challenge.Finish(p.Mode, won);
         if (clear) rotateNow = true;
         summary = (won ? "本轮胜利" : "本轮落败") + $" · {challenge.Wins} 胜 / {challenge.Rounds} 局";
+        if (p.Mode == Challenge.Normal) Publish(p, Roster());
         if (p.Mode == Challenge.Duo && clear) Notice("十关全部通过！恭喜突围。");
         else if (p.Mode == Challenge.Waves) Notice(won ? $"下一波 · {challenge.Stage}" : "挑战结束。下一轮重回第 1 波。");
         if (Challenge.Shop(p.Mode)) ApplyBots(p, false);
@@ -648,15 +827,30 @@ public sealed partial class Room : BasePlugin
         if (p.Mode == Challenge.Infection && phase == PlayState.Live)
             detail = $"幸存 {Survivors(p,players)} · {Math.Max(0, (int)Math.Ceiling(infectionEnd - Server.CurrentTime))} 秒";
         string caption = previousGravity.HasValue ? "跳狙飞人" : challenge.Status(p.Mode);
+        if (p.Mode == Challenge.Normal)
+        {
+            int lost = challenge.Rounds-challenge.Wins;
+            string status = challenge.MatchOver ?
+                (challenge.Wins == lost ? "平局" : challenge.Wins > lost ? "比赛胜利" : "比赛落败") :
+                phase == PlayState.Ended && challenge.Rounds == Challenge.Half ? "中场换边" :
+                $"第 {challenge.Rounds+1} 回合";
+            summary = $"{caption} · 我方 {(p.Side==0 ? "CT" : "T")} · {challenge.Wins}∶{lost} · {status}";
+            return;
+        }
         summary = caption + " · " + detail + (ManualEnemyBase is int n ? $" · 手调 {n}" : $" · {challenge.Wins}胜");
     }
     private int Survivors(Plan p, CCSPlayerController[] players) =>
         players.Count(c => !c.IsBot && c.PawnIsAlive && c.Team == HumanTeam(p) && !challenge.Turned.Contains(Id(c)));
-    private bool Waiting(Plan p, CCSPlayerController[] players)
+    private bool Waiting(Plan p, CCSPlayerController[] players, int capacity)
     {
         if (phase is not (PlayState.Restart or PlayState.Freeze)) return false;
         bool host = players.Any(c=>!c.IsBot && c.Team==HumanTeam(p));
         bool opponents = players.Any(c=>c.IsBot && c.Team==EnemyTeam(p));
+        if (!opponents && players.Count(c=>!c.IsBot) >= capacity)
+        {
+            summary = "房间已满，需留一个位置给敌方人机";
+            return true;
+        }
         var rules = Rules();
         bool blocked = rules == null || rules.WarmupPeriod || rules.MatchWaitingForResume ||
                        rules.GameRestart || rules.RoundEndWinnerTeam is 2 or 3;
@@ -676,20 +870,24 @@ public sealed partial class Room : BasePlugin
             // A quota already set to the requested value can be a no-op after
             // a failed first connection. Add one opponent, then restore quota.
             if (host && !opponents && !players.Any(c=>c.IsBot))
-                Send(p.Side == 0 ? "bot_add_t" : "bot_add_ct");
+                Send(p.Side == 0 ? "bot_add t" : "bot_add ct");
             ApplyBots(p,false,force:true);
-            Send("mp_warmup_pausetimer 0;mp_warmup_end;mp_restartgame 1");
+            // The initial solo recovery must never reset a scored match
+            // during a buy period, halftime or while bots reconnect.
+            if (p.Mode != Challenge.Normal || (challenge.Rounds == 0 && (rules == null || rules.TotalRoundsPlayed == 0)))
+                Send("mp_warmup_pausetimer 0;mp_warmup_end;mp_restartgame 1");
         }
         string progress = !host ? "等待入队，请按 M 选队" : !opponents ? "补充敌方人机" :
             rules is { WarmupPeriod:true } ? "结束热身中" :
             rules is { MatchWaitingForResume:true } ? "等待恢复比赛" : "准备战斗";
         if (recoveries >= 3 && (blocked || !host || !opponents)) progress += " · 可重开本轮";
-        summary = challenge.Status(p.Mode) + " · " + progress;
+        if (p.Mode == Challenge.Normal && host && opponents && !blocked) Publish(p,players);
+        else summary = challenge.Status(p.Mode) + " · " + progress;
         return phase == PlayState.Restart;
     }
     private void GameTick()
     {
-        if (currentGame is not { } p) return;
+        if (ActiveGame is not { } p) return;
         float now = Server.CurrentTime;
         if (phase == PlayState.Ended && p.Mode == Challenge.Infection && now >= restartAt)
         {
@@ -701,13 +899,13 @@ public sealed partial class Room : BasePlugin
         if (phase is not (PlayState.Restart or PlayState.Freeze or PlayState.Live)) return;
         bootTicks++;
         JoinHumans(p);
-        var players = Roster();
+        var players = Roster(out int capacity);
         if (now - lastCensus >= 2 || bootTicks % 8 == 0)
         {
             lastCensus = now;
             ApplyBots(p,false);
         }
-        AssignTeams(p, players);
+        AssignTeams(p, players, capacity);
         if (phase == PlayState.Restart && bootTicks >= 4)
         {
             // Recovery for a missed prestart event, including a previous map
@@ -718,7 +916,7 @@ public sealed partial class Room : BasePlugin
                 if (c.Team != side) c.SwitchTeam(side);
             }
         }
-        if (Waiting(p,players)) return;
+        if (Waiting(p,players,capacity)) return;
         foreach (var c in players)
         {
             if (!Playing(c)) continue;

@@ -9,15 +9,20 @@ namespace HideoutShared
             "mag7 sawedoff nova xm1014 famas galilar m4a1 m4a1_silencer ak47 aug sg556 ssg08 awp scar20 g3sg1 negev m249"
         ).Split(' ');
 
+        public static bool RelativeRoster(string id)
+        {
+            return id=="allyadd" || id=="allysub" || id=="enemyadd" || id=="enemysub";
+        }
         public static bool Roster(string id)
         {
-            return id=="ctadd" || id=="ctsub" || id=="tadd" || id=="tsub" || id=="restart" || id=="clear";
+            return RelativeRoster(id) || id=="ctadd" || id=="ctsub" || id=="tadd" || id=="tsub" || id=="restart" || id=="clear";
         }
         public static bool Scouts(string id) { return id=="scoutson" || id=="scoutsoff"; }
         public static bool Known(string id) { return Roster(id) || Scouts(id) || ConsoleText(id)!=""; }
         public static bool Allowed(string id,int mode,int side)
         {
             if (!Known(id)) return false;
+            if (RelativeRoster(id)) return mode==0;
             if (id.StartsWith("gun", System.StringComparison.Ordinal)) return mode<=1;
             if (Scouts(id)) return mode==0;
             if (mode==0) return true;

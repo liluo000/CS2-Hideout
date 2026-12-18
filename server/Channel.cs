@@ -17,7 +17,7 @@ internal sealed record Plan(int Mode,int Arena,int Side,int Count,int Skill,int 
     }
 }
 
-internal sealed record Request(int Id,string Action,Plan Plan,bool Rotate);
+internal sealed record Request(int Id,string Action,Plan Plan,bool Rotate,int? SubmittedSide=null,int? SubmittedMap=null);
 
 // The game thread never waits on the UI. Pending commands expire if the host stops ticking.
 internal sealed class Channel : IDisposable
@@ -58,7 +58,12 @@ internal sealed class Channel : IDisposable
             if (Volatile.Read(ref pending)!=null) return "WAIT";
             high=id;
             Interlocked.Exchange(ref submitted,Environment.TickCount64);
-            Interlocked.Exchange(ref pending,new Request(id,a[2],p,a[4]=="1"));
+            // The last published snapshot is immutable. Use it to protect
+            // queued CT/T commands and map requests across transitions.
+            var snapshot=view.Split('|');
+            int? side=snapshot.Length==12 && snapshot[11] is "0" or "1" ? snapshot[11][0]-'0' : null;
+            int? map=snapshot.Length>=9 && int.TryParse(snapshot[2],out int arena) && arena>=0 ? arena : null;
+            Interlocked.Exchange(ref pending,new Request(id,a[2],p,a[4]=="1",side,map));
         }
         return view;
     }
