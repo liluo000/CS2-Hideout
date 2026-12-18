@@ -24,6 +24,15 @@ namespace Hideout
                 test(!Connected && outbound==null,"Wait until the host has actually joined");
                 ReceiveFrame(RoomState.Parse("0|正在自动开局|0|1|0|||0|队长进图|0|0"));
                 test(Connected && outbound==null && initial!=null,"Server seed avoids a second start for solo host");
+                ReceiveFrame(RoomState.Parse("0|切换地图中|0|1|0|||0||0|0|0"));
+                test(outbound==null && initial!=null && !B("Setup").IsEnabled,"Mode reload does not queue a second start");
+                foreach(string mode in new[]{"竞技","休闲"})
+                {
+                    string tip="请在练习中选择"+mode+"并重新开局";
+                    ReceiveFrame(RoomState.Parse("0|"+tip+"|0|1|0|||0||0|0|0"));
+                    test(outbound==null && initial!=null && !B("Setup").IsEnabled && T("TeamHint").Text.Contains(tip),
+                        "Blocked reload surfaces correct practice selection for "+mode);
+                }
                 ReceiveFrame(RoomState.Parse("0|等待队长|0|2|0|||0|等待队长开始"));
                 test(Connected && outbound=="1|start|1004202|0","Initial plan sent once");
                 ReceiveFrame(RoomState.Parse("1|已应用开局|0|2|4|[A:1:12345678:992]|1004202|0|突围 1/10 · 2 人 · 4 机 · 0胜"));
@@ -41,9 +50,76 @@ namespace Hideout
                 ReceiveFrame(RoomState.Parse("3|已切换轮次|0|2|5||1005302|0|突围 2/10"));
                 ReceiveFrame(RoomState.Parse("3|已应用开局|1|2|5||1105302|0|突围 1/10"));
                 test(SameGame && plan.Arena==1,"Automatic map rotation syncs the UI");
-                lastReceived=DateTime.UtcNow.AddSeconds(-10);test(!Connected,"Do not advertise stale server state");
+                plan=BotPlan.Decode("0003211",false);
+                ReceiveFrame(RoomState.Parse("4|已应用开局|0|1|3|[A:1:12345678:992]|0003211|0|竞技 · 我方 CT · 0∶1 · 第 2 回合|0|3|0"));
+                HudAction("next");
+                test(SameGame && outbound==null && T("TeamHint").Text.Contains("0∶1"),"Classic preserves score and never requests next");
+                ReceiveFrame(RoomState.Parse("4|已应用开局|0|1|3|[A:1:12345678:992]|0003211|0|竞技 · 我方 T · 6∶6 · 第 13 回合|3|0|1"));
+                test(SameGame && room.Plan.Side==0 && room.Side==1 && T("Matchup").Text.Contains("我方 T") &&
+                    T("PlayHint").Text.Contains("选 T") && BotPlan.Parse(CurrentInvite(room.Relay)).Side==1,
+                    "Halftime updates invitations and team display without changing the initial side");
+                Show("Toast",false);render("halftime");
+                HudAdjust(0,1);HudAction("tune");
+                test(outbound=="5|tune|0004211|0","Halftime adjustment keeps the original plan side and current score");
+                TestTeamControls(test,render);
             }
             finally {ClearLive();run=original;plan=previous;install=installed;gameRunning=running;UpdateState();}
+        }
+        void TestTeamControls(Action<bool,string> test,Action<string> render)
+        {
+            Action<string> click = key => B(key).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Func<bool> visible = () => Find<Grid>("LiveRoster")!=null && Find<Grid>("LiveRoster").Visibility==Visibility.Visible;
+            ReceiveFrame(RoomState.Parse("5|已应用调整|0|1|4||0004211|0|竞技 · 我方 T · 6∶6 · 第 13 回合|4|0|1"));
+            test(visible() && T("AllyTitle").Text.Contains("我方人机") && T("AllyTitle").Text.EndsWith(" T") &&
+                T("AllyCount").Text=="0" && T("EnemyCount").Text=="4","Main panel shows actual bot counts after halftime");
+            test(!B("AllyMinus").IsEnabled && B("AllyPlus").IsEnabled,"Solo human is not counted as a friendly bot");
+            click("AllyPlus");
+            test(outbound=="6|allyadd|0004211|0" && !B("EnemyPlus").IsEnabled && !B("AllyPlus").IsEnabled &&
+                T("AllyCount").Text=="0","Add friendly T after halftime and wait for the real roster");
+            click("EnemyPlus");
+            test(outbound=="6|allyadd|0004211|0","Pending addition cannot be replaced");
+            ReceiveFrame(RoomState.Parse("6|已加入|0|1|5||0004211|0|竞技 · 我方 T · 6∶6 · 第 13 回合|4|1|1"));
+            test(T("AllyCount").Text=="1" && B("AllyMinus").IsEnabled,"Friendly T arrives");
+            click("AllyMinus");test(outbound=="7|allysub|0004211|0","Remove friendly T");
+            ReceiveFrame(RoomState.Parse("7|已减少|0|1|4||0004211|0|竞技 · 我方 T · 6∶6 · 第 13 回合|4|0|1"));
+            click("EnemyMinus");test(outbound=="8|enemysub|0004211|0","Adjust enemy CT at halftime");
+            ReceiveFrame(RoomState.Parse("8|已减少|0|1|3||0004211|0|竞技 · 我方 T · 6∶6 · 第 13 回合|3|0|1"));
+            test(T("EnemyCount").Text=="3" && plan.Count==4,"Live count is independent of saved count");
+            test(BotPlan.Parse(CurrentInvite("")).Count==3 && room.Plan.Count==4 && CurrentInvite("").Contains("对战 3 名 CT"),
+                "Halftime invitations use live opponents without modifying the saved plan");
+            click("EnemyPlus");test(outbound=="9|enemyadd|0004211|0","Restore enemy CT");
+            string third="9|已开局|0|1|4||0004202|0|竞技 · 我方 CT · 0∶2 · 第 3 回合|0|4|0";
+            plan=BotPlan.Decode("0004202",false);
+            ReceiveFrame(RoomState.Parse(third));
+            Show("Toast",false);render("solo");
+            plan.Side=1; UpdateState();
+            click("AllyPlus");test(outbound=="10|allyadd|0004202|0","Live CT takes priority over uncommitted side selection");
+            plan.Side=0;
+            ReceiveFrame(RoomState.Parse("10|已加入|0|1|5||0004202|0|竞技 · 我方 CT · 0∶2 · 第 3 回合|1|4|0"));
+            test(T("AllyCount").Text=="1" && T("EnemyCount").Text=="4" && T("TeamHint").Text.Contains("0∶2"),
+                "One CT ally joins without changing the opponents or score");
+            Show("Toast",false);render("teammate");
+            click("AllyMinus");test(outbound=="11|allysub|0004202|0","Remove friendly CT");
+            foreach (var frame in new[]{"11|进行中|0|1|4||0004202|0|旧版","11|进行中|0|1|4||0004202|0|旧版|0|4",
+                "11|切换地图中|0|1|4||0004202|0||0|4|0","11|突围|0|1|4||1004202|0|第一关|0|4|0"})
+            {
+                ReceiveFrame(RoomState.Parse(frame)); click("AllyPlus");
+                test(!visible() && outbound==null,"No live team action while switching, restricted or using legacy frames");
+            }
+            ReceiveFrame(RoomState.Parse("11|已开局|0|1|5||0004202|1|竞技 · 我方 CT · 0∶2 · 第 3 回合|0|5|0"));
+            click("NextMap");test(ModalVisible,"Map switch initially requires confirmation");
+            ReceiveFrame(RoomState.Parse("11|正在自动开局|1|1|0|||0|准备中|0|0|0"));
+            click("Do");HudAction("tune");
+            test(!ModalVisible && outbound==null,"Map load cancels confirmation and rejects adjustments");
+            ReceiveFrame(RoomState.Parse("11|已开局|1|1|8||0104202|1|竞技|8|0|1"));
+            click("Do");
+            test(outbound==null && CurrentInvite("").Contains("对战 8 名 CT") && BotPlan.Parse(CurrentInvite("")).Count==4,
+                "New map ignores previous confirmation and exports compatible temporary counts");
+            ReceiveFrame(RoomState.Parse("11|切换地图中|1|1|8||0104202|1|竞技|8|0|1"));HudAction("tune");
+            test(outbound==null,"HUD cannot tune during a map transition");
+            ReceiveFrame(RoomState.Parse(third));
+            lastReceived=DateTime.UtcNow.AddSeconds(-10);UpdateState();click("AllyPlus");
+            test(!Connected && !visible() && outbound==null,"Stale session cannot target previous allies");
         }
     }
     sealed class Verify : Desktop
@@ -51,10 +127,10 @@ namespace Hideout
         string link, launch, copied;
         bool playing, failRun;
         public override bool GameOpen() { return playing; }
-        public override void PrivateLaunch(string path,string map)
+        protected override void StartPrivate(System.Diagnostics.ProcessStartInfo info)
         {
             if (failRun) throw new IOException("Mock startup failure");
-            launch = path + " -applaunch 730 -insecure -console +game_type 0 +game_mode 0 +map "+map;
+            launch = info.FileName + " " + info.Arguments;
         }
         public override void Copy(string value) { copied = value; }
         public override void Open(string value) { link = value; }
@@ -123,7 +199,10 @@ namespace Hideout
             var settings = BotInstall.Check(root);
             Console.WriteLine("Local inspection: Mode={0} verified={1} profile={2} {3}",settings.State,settings.Verified,settings.Profile,settings.Problem);
             Check(Get<Grid>("BotPane").Visibility==Visibility.Visible, "Coop entry");
-            Click("Enhanced"); Click("Profile"); Render("profiles");
+            Click("Enhanced");
+            Check(Get<Grid>("LiveRoster").Visibility==Visibility.Collapsed && Read("PlayHint").Contains("我方人机"),
+                "Before launch the panel explains when teammates can be added");
+            Click("Profile"); Render("profiles");
             Check(Get<StackPanel>("Slots").Children.Count==4,"Three native bot profiles and automatic selection");
             Press((Button)Get<StackPanel>("Slots").Children[1]);
             Check(Read("MapState").Contains("简单") || !settings.Verified,"Selected profile");
@@ -139,6 +218,7 @@ namespace Hideout
             Click("Message"); string preset=copied;
             Check(BotPlan.Parse(copied).Arena==2 && copied.Contains("de_inferno"),"Share selected plan");
             Click("Standard"); Pick("Level",1); Render("basic"); Click("Setup");
+            Check(Read("TeamHint").Contains("练习 → 竞技"),"Basic setup selects competitive practice");
             Check(copied.Contains("bot_difficulty 1;") && !copied.Contains("bot_aim"),"Basic bot settings");
             Click("HideTab"); Click("Guest"); Click("Message"); Input(preset); Click("Do");
             Check(Read("ArenaName")==BotPlan.Maps[2] && Read("Matchup").Contains("3 名 CT") && Get<Grid>("BotPane").Visibility==Visibility.Visible, "Cross-tab human-readable invitation");
@@ -218,7 +298,8 @@ namespace Hideout
         }
         void TestRun(string actualRoot,AppWindow window)
         {
-            var temp = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"mock-"+Guid.NewGuid().ToString("N"));
+            // A nested source checkout plus the full CS2 plugin layout can exceed MAX_PATH.
+            var temp = Path.Combine(Path.GetTempPath(),"h4-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
             Directory.CreateDirectory(Path.Combine(temp,@"addons\counterstrikesharp\plugins"));
             var file = Path.Combine(temp,"gameinfo.gi");
@@ -233,6 +314,8 @@ namespace Hideout
             Check(File.Exists(Path.Combine(temp,@"addons\counterstrikesharp\plugins\BotState\BotState.dll")) &&
                 !File.Exists(Path.Combine(temp,"Panel.exe")) && !Directory.Exists(Path.Combine(temp,"cfg")),"Integrated runtime, no third-party panel or player config");
             Check(Stage.Present(temp) && runner.Key.Length==64 && launch.EndsWith("+map de_dust2"),"Mock staged session with selected map");
+            Check(launch=="MockSteam -applaunch 730 -insecure -console +game_type 0 +game_mode 1 +map de_dust2",
+                "Classic launches private competitive before loading Dust II");
             Check(BotSession.Inspect(temp)==BotState.Managed && runner.Active && !runner.Update(), "Steam launch pending");
             playing=true;
             Check(!runner.Update() && runner.SeenGame,"Wait for game exit");
@@ -243,6 +326,10 @@ namespace Hideout
             playing=false;
             Check(runner.Update() && !runner.Active && Convert.ToBase64String(File.ReadAllBytes(file))==before, "Exit restores byte-identical config");
             Check(!Bundle.Present(temp) && !Stage.Present(temp) && runner.Key==null,"No private plugin or key after exit");
+            runner.Start(temp,"MockSteam",2,BotPlan.Decode("1203202",false));
+            Check(launch=="MockSteam -applaunch 730 -insecure -console +game_type 0 +game_mode 0 +map de_inferno",
+                "Challenge keeps separate mode preset before map load");
+            runner.Stop(temp);
             failRun=true;
             try {runner.Start(temp,"MockSteam");Check(false,"Bad start should throw");} catch(IOException){}
             Check(!runner.Active && Convert.ToBase64String(File.ReadAllBytes(file))==before,"Failed launch rolls back");

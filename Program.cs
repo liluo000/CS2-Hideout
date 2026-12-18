@@ -17,7 +17,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("藏猫行动 · CS2 好友联机")]
 [assembly: AssemblyProduct("藏猫行动")]
-[assembly: AssemblyVersion("4.1.0.0")]
+[assembly: AssemblyVersion("4.1.3.0")]
 
 namespace Hideout
 {
@@ -39,14 +39,17 @@ namespace Hideout
         }
         public virtual void Copy(string text) { Clipboard.SetDataObject(text, true); }
         public virtual bool GameOpen() { return SteamScan.Running("cs2"); }
-        public virtual void PrivateLaunch(string steam,string map)
+        public void PrivateLaunch(string steam,string map,bool competitive)
         {
             if (!BotPlan.Codes.Contains(map)) throw new ArgumentException("未知地图。");
-            Process.Start(new ProcessStartInfo(steam, "-applaunch 730 -insecure -console +game_type 0 +game_mode 0 +map " + map)
+            // Choose the preset before the map starts so CS2 loads the correct economy and equipment rules.
+            StartPrivate(new ProcessStartInfo(steam, "-applaunch 730 -insecure -console +game_type 0 +game_mode " +
+                (competitive ? "1" : "0") + " +map " + map)
             {
                 UseShellExecute = false, WorkingDirectory = System.IO.Path.GetDirectoryName(steam)
             });
         }
+        protected virtual void StartPrivate(ProcessStartInfo info) { Process.Start(info); }
         public virtual bool FocusGame()
         {
             Process[] list = Process.GetProcessesByName("cs2");
@@ -99,7 +102,7 @@ namespace Hideout
         public AppWindow(Desktop system, bool live)
         {
             os = system;
-            Title = "藏猫行动 4.1  ·  CS2 好友联机";
+            Title = "藏猫行动 4.1.3  ·  CS2 好友联机";
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = Paint("#10151D");
             SizeToScreen();

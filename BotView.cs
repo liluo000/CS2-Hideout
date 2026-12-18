@@ -21,8 +21,11 @@ namespace Hideout
         string CurrentInvite(string address)
         {
             if(!bots)return selected.Invite(address);
-            var source=Connected && room.Plan!=null && address!="" ? room.Plan : plan;
-            return source.Invite(address);
+            if(!RoomReady)return plan.Invite(address);
+            var live=room.Plan.Clone();
+            live.Side=room.Side;
+            int opponents=room.HasLiveSide && live.Mode==0 ? (live.Side==0?room.TBots:room.CTBots) : -1;
+            return live.Invite(address,opponents);
         }
         void Choice(string group, string[] names, Action<int> apply)
         {
@@ -89,8 +92,8 @@ namespace Hideout
                 }
                 if(run.Active || plan.Mode!=0 || plan.Rotate){BotHelp();return;}
                 string hint = plan.Enhanced && install.State != BotState.Managed && install.State != BotState.External
-                    ? "已复制。请先启动增强模式，再在私人练习图的控制台中粘贴。"
-                    : "已复制。在自己的练习图里按 ~ 粘贴并回车，会重开本局并重设机器人。";
+                    ? "已复制。启动增强私房后会自动开局，无需重复粘贴。"
+                    : "已复制。进入「练习 → 竞技」，选好阵营后按 ~ 粘贴并回车。比赛将从零开始。";
                 Copy(plan.Command(), hint);
             });
             if (!live) return;
@@ -106,9 +109,12 @@ namespace Hideout
                 if(managing) {e.Cancel=true;return;}
                 if(!run.Active)return;
                 e.Cancel=true;
-                if(os.GameOpen())
+                // Steam can spend some time preparing the launch before the
+                // CS2 process appears. Closing must honor the same grace period
+                // as the regular session watcher.
+                if(!run.ShouldRestore())
                 {
-                    closeOnExit=true;WindowState=WindowState.Minimized;
+                    closeOnExit=true; watcher.Start(); WindowState=WindowState.Minimized;
                     return;
                 }
                 RestoreRoom(true);
@@ -137,9 +143,10 @@ namespace Hideout
             ShowChoice("ArenaChoices",plan.Arena); ShowChoice("SideChoices",plan.Side);
             ShowChoice("CountChoices",plan.Count-1); ShowChoice("LevelChoices",plan.Skill);
             ShowChoice("AimChoices",plan.Aim); ShowChoice("GrenadeChoices",plan.Nades);
-            string team = BotPlan.Teams[plan.Side];
-            T("Matchup").Text = "我方 " + team + "    vs    " + (plan.Mode==1 || plan.Mode==3 ? "起始 " : "") + plan.Count + " 名 " + BotPlan.Teams[1-plan.Side] + " 人机";
-            T("ApplyNote").Text = host ? "队长进图后按 ~ 粘贴并回车。将重开本局。" : "进图按 M 选 " + team + "。开局指令只需队长执行。";
+            int side=SameGame ? room.Side : plan.Side;
+            string team = BotPlan.Teams[side];
+            T("Matchup").Text = "我方 " + team + "    vs    " + (plan.Mode==1 || plan.Mode==3 ? "起始 " : "") + plan.Count + " 名 " + BotPlan.Teams[1-side] + " 人机";
+            T("ApplyNote").Text = host ? "选好阵营后按 ~ 粘贴并回车，比分将清零。" : "进图按 M 选 " + team + "。开局指令只需队长执行。";
             B("Setup").Content = host ? "复制开局指令" : "导入队长邀请";
             B("Setup").ToolTip = host ? plan.Command() : "粘贴队长发来的人机设置或房间邀请";
             T("Ready").Text = host ? (plus ? "准备增强人机" : "准备练习房") : "和队长同队";
@@ -150,7 +157,7 @@ namespace Hideout
             B("Workshop").Content = "检查配置";
             B("Workshop").ToolTip = "检查 Bot Improver 组件、当前模式和恢复状态";
             T("TeamTitle").Text = host ? (plus ? "启动私人练习" : "大厅邀请好友") : "加入队长房间";
-            T("TeamHint").Text = host ? (plus ? "在「练习 → 休闲」选左侧地图，进图后选 " + team + "。" : "先邀请好友进队，再从「练习 → 休闲」选图。") :
+            T("TeamHint").Text = host ? (plus ? "进图后自动开局，单人也能玩。" : "先邀请好友进队，再从「练习 → 竞技」选图。") :
                 (plus ? "等队长发来直连邀请，粘贴后确认加入。" : "从大厅接受邀请，或使用队长发的直连地址。");
             T("LaunchText").Text = gameRunning ? "切回 CS2" : (modHost ? "启动增强人机" : "启动 CS2");
             if (modHost && !gameRunning && !install.Verified) T("LaunchText").Text = "查看增强组件";
@@ -191,7 +198,8 @@ namespace Hideout
         {
             Dialog(BotPlan.Modes[plan.Mode]+" · 组队指南",
                 HelpLines[plan.Mode]+((plan.Mode==1 || plan.Mode==3)?"\n击杀额外奖励 $500。在聊天框输入 !heal 回 40 血（$1000），!armor 补甲（$1500），!rescue 救一名队友（$2000，每轮一次）。":"")+
-                "\n\n基础人机\n队长在大厅邀请好友，进入「练习 → 休闲」。大家按 M 选同一边，队长按 ~ 粘贴开局指令。\n\n增强私房\n退出 CS2 后从这里启动，单人也能开局。若停在选边界面，按 M 选择我方。按 F8 分队增减人机、调难度或重开。建议用全屏窗口。复制直连邀请给好友，若无地址，输入 status 手动生成。",
+                (plan.Mode==0?"\n增强私房进图后，点左下「我方人机」的 ＋ 添加队友。下半场换边后，这里会跟随你的阵营。":"")+
+                "\n\n基础人机\n队长在大厅邀请好友，进入「练习 → 竞技」。大家按 M 选同一边，队长按 ~ 粘贴开局指令。\n\n增强私房\n退出 CS2 后从这里启动，单人也能开局。若停在选边界面，按 M 选择我方。F8 可增减人机或调难度，重开比赛会清空比分。建议用全屏窗口。复制直连邀请给好友，若无地址，输入 status 手动生成。",
                 "若进图后仍未连接，输入 bot_aim 检查插件是否生效。若提示未知命令，请退出并检查组件。增强仅用于私房，退出 CS2 并确认恢复后再正常启动。",
                 false, "知道了", Dismiss, "查看项目说明  ↗", () => os.Open(BotInstall.Docs));
         }
@@ -214,7 +222,7 @@ namespace Hideout
             {
                 string diagnostic=RoomDiagnostics();
                 Dialog("私房状态",diagnostic,
-                    "进图后最多重试三次。若仍无对手，按 M 选我方后按 F8 重开回合。退出 CS2 后会恢复启动前的文件。",
+                    "进图后最多重试三次。若仍无对手，按 M 选我方后按 F8 恢复方案。退出 CS2 后会恢复启动前的文件。",
                     false,"知道了",Dismiss,"复制诊断",()=>Copy(diagnostic,"已复制私房状态，不含玩家信息、连接地址或密钥。"));
                 return;
             }
@@ -270,7 +278,7 @@ namespace Hideout
             Dialog("启动好友私人对局",
                 BotPlan.Modes[plan.Mode]+"  ·  "+BotPlan.Maps[plan.Arena]+"  ·  "+plan.Count+" 名人机\n\n将备份 gameinfo.gi，临时加载内置人机（"+ProfileName+"档）、Metamod 和私房插件。通过 Steam 使用 -insecure -console 启动。进图后自动分队，单人也能开局。\n\n" +
                 "此模式会加载本机现有第三方插件。只用于私人练习，不能参加官匹、FACEIT 等公开对局。不要同时运行原面板。",
-                "完全退出 CS2 后自动恢复。游戏运行时关闭本工具会最小化，恢复后再退出。若异常中断，请重新打开本工具检查备份。",
+                "启动中或游戏运行时关闭面板会最小化，完全退出 CS2 后自动恢复。等待启动超过 3 分钟会自动恢复。若异常中断，请重新打开本工具检查备份。",
                 false,"确认并启动", () => {
                     if (!interactive) { Note("测试模式，未启动。"); return; }
                     InspectMod();

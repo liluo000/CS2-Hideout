@@ -38,8 +38,9 @@ namespace Hideout
         readonly Button[] down = new Button[4], up = new Button[4];
         readonly TextBlock[] values = new TextBlock[4];
         readonly static string[] quickActions={"ctsub","ctadd","tsub","tadd","restart","clear"};
-        readonly static string[] quickLabels={"CT 人机 −1","CT 人机 +1","T 人机 −1","T 人机 +1","重开回合","清除己方人机并恢复方案"};
-        bool connected, editable, teams, ready;
+        readonly static string[] quickLabels={"CT 人机 −1","CT 人机 +1","T 人机 −1","T 人机 +1","重开比赛","清除己方人机并恢复方案"};
+        bool connected, editable, teams, ready, classic;
+        DateTime restartBy;
         int ctBots=-1, tBots=-1;
         readonly static string[] labels = {"方案敌人数","人机难度","瞄准偏好","投掷频率"};
         readonly static string[][] names = {
@@ -84,9 +85,9 @@ namespace Hideout
                 key.Click+=delegate { if (key.IsEnabled) Send(action); };
             }
             Button("CloseHud").Click += delegate { Hide(true); };
-            Button("Apply").Click += delegate { Send("tune"); };
-            Button("Next").Click += delegate { Send("next"); };
-            Button("Invite").Click += delegate { Send("invite"); };
+            Button("Apply").Click += delegate { if(Button("Apply").IsEnabled) Send("tune"); };
+            Button("Next").Click += delegate { if(Button("Next").IsEnabled) Send("next"); };
+            Button("Invite").Click += delegate { if(Button("Invite").IsEnabled) Send("invite"); };
             Button("Main").Click += delegate { Hide(false); Send("main"); };
             panel.PreviewKeyDown += (s,e) => {
                 if (e.Key == Key.Escape) { e.Handled=true; Hide(true); }
@@ -94,7 +95,7 @@ namespace Hideout
             panel.Closing += (s,e) => {
                 if (!disposed) { e.Cancel=true; Hide(true); }
             };
-            panel.IsVisibleChanged += delegate { if(!disposed) Notify(); };
+            panel.IsVisibleChanged += delegate { if(!disposed) { restartBy=DateTime.MinValue; Notify(); } };
             owner.Closed += OwnerClosed;
             owner.SourceInitialized += Attach;
             if (new WindowInteropHelper(owner).Handle!=IntPtr.Zero) Attach(owner,EventArgs.Empty);
@@ -171,6 +172,7 @@ namespace Hideout
             AutomationProperties.SetName(button,description);
             button.Click += delegate {
                 if (!button.IsEnabled || disposed) return;
+                restartBy=DateTime.MinValue;
                 try { adjust(index,delta); }
                 catch (Exception) { Text("Status").Text="设置未能更新，请回主面板检查。"; }
             };
@@ -179,10 +181,17 @@ namespace Hideout
         void Send(string action)
         {
             if (disposed) return;
+            if(action=="restart" && connected && classic && DateTime.UtcNow>=restartBy)
+            {
+                restartBy=DateTime.UtcNow.AddSeconds(4);
+                RefreshQuick();
+                return;
+            }
+            restartBy=DateTime.MinValue;
             try { send(action); }
             catch (Exception) { Text("Status").Text="操作未完成，请回主面板查看房间状态。"; }
         }
-        public void Update(string title,string status,bool online,int count,int skill,int aim,int nades,bool enabled)
+        public void Update(string title,string status,bool online,int count,int skill,int aim,int nades,bool enabled,bool competitive=true)
         {
             if (disposed) return;
             var mode=Text("Mode"); var line=Text("Status");
@@ -204,19 +213,19 @@ namespace Hideout
                 down[i].IsEnabled=enabled && value>min;
                 up[i].IsEnabled=enabled && value<max;
             }
-            Button("Apply").Content=online ? "应用调整" : "复制调整指令";
-            Button("Apply").IsEnabled=enabled;
-            Button("Apply").ToolTip=online ? "将调整发送给私人房间" : "在 CS2 控制台中粘贴并回车";
-            Button("Next").IsEnabled=enabled && online;
+            classic=competitive;
+            Button("Next").Visibility=classic ? Visibility.Collapsed : Visibility.Visible;
+            Find<Border>("Format").Visibility=classic ? Visibility.Visible : Visibility.Collapsed;
             connected=online; editable=enabled;
             RefreshQuick();
             if (resized && panel.IsVisible) Place();
         }
-        int restrictedSide=-1;
-        public void QuickRules(int side)
+        int restrictedSide=-1, ourSide=-1;
+        public void QuickRules(int side,int currentSide=-1)
         {
-            if(disposed || restrictedSide==side)return;
-            restrictedSide=side; RefreshQuick();
+            int active=currentSide<0?side:currentSide;
+            if(disposed || (restrictedSide==side && ourSide==active))return;
+            restrictedSide=side; ourSide=active; RefreshQuick();
         }
         public void QuickState(int ct,int t,bool allowTeams,bool canSend)
         {
@@ -226,20 +235,46 @@ namespace Hideout
         }
         void RefreshQuick()
         {
+            Button("Apply").Content=!ready ? "等待房间就绪" : connected ? "应用调整" : "复制调整指令";
+            Button("Apply").IsEnabled=editable && ready;
+            Button("Apply").ToolTip=!ready ? "房间就绪后才能应用调整" : connected ? "将调整发送给私人房间" : "在 CS2 控制台中粘贴并回车";
+            Button("Invite").IsEnabled=ready;
+            Button("Next").IsEnabled=!classic && connected && editable && ready;
+            if(!classic || !connected || !editable || !ready || DateTime.UtcNow>=restartBy)
+                restartBy=DateTime.MinValue;
+            bool confirming=restartBy!=DateTime.MinValue;
+            Button("restart").Content=confirming?"确认清空比分":classic?"重开比赛":"重开本轮";
             Text("CtCount").Text=ctBots<0 ? "—" : ctBots.ToString();
             Text("TCount").Text=tBots<0 ? "—" : tBots.ToString();
-            Text("QuickHint").Text=!ready ? "等待房间就绪" : !teams ? "当前玩法锁定分队" :
-                connected ? (restrictedSide<0 ? "各队人机  ·  直接发送" : "当前玩法只调敌方") : "离线仅可复制加人和重开";
+            string team=connected && ourSide>=0 ? (ourSide==0?"我方 CT":"我方 T")+"  ·  " : "";
+            Text("QuickHint").Text=confirming ? "再次点击确认，4 秒后取消" : !ready ? team+"等待房间就绪" : !teams ? "当前玩法锁定分队" :
+                connected ? team+(restrictedSide<0 ? "人机加减直接发送" : "当前玩法只调敌方") : "离线仅可复制加人和重开";
             for(int i=0;i<quickActions.Length;i++)
             {
                 var button=Button(quickActions[i]);
                 bool empty=(i==0 && ctBots==0) || (i==2 && tBots==0);
                 bool unavailable=(!connected && (i==0 || i==2 || i==5)) || (connected && i<4 && i/2==restrictedSide);
                 button.IsEnabled=editable && ready && (i>=4 || teams) && !empty && !unavailable;
-                AutomationProperties.SetName(button,quickLabels[i]);
+                if(i==1 || i==3)
+                {
+                    if(connected && i/2==ourSide && restrictedSide<0)
+                    {
+                        button.Foreground=(Brush)content.Resources["accent"];
+                        button.BorderBrush=(Brush)content.Resources["accentEdge"];
+                    }
+                    else
+                    {
+                        button.ClearValue(Control.ForegroundProperty);
+                        button.ClearValue(Control.BorderBrushProperty);
+                    }
+                }
+                var label=i==4 ? button.Content.ToString() : quickLabels[i];
+                if(connected && i<4 && ourSide>=0)label=(i/2==ourSide ? "我方 " : "敌方 ")+label;
+                AutomationProperties.SetName(button,label);
                 button.ToolTip=!ready ? "等待房间就绪" : i<4 && !teams ? "当前玩法不支持单独调整队伍" :
                     unavailable ? (connected ? "本玩法锁定我方人数" : "此操作需要连接增强私房") :
-                    empty ? "队内没有人机" : quickLabels[i]+(connected ? "，发送后请查看房间回执" : "，复制后在控制台粘贴并回车");
+                    empty ? "队内没有人机" : i==4 && classic && connected ? "重开比赛会清空双方比分，恢复开局阵营" :
+                    label+(connected ? "，发送后请查看房间回执" : "，复制后在控制台粘贴并回车");
                 ToolTipService.SetShowOnDisabled(button,true);
             }
         }
@@ -359,6 +394,8 @@ namespace Hideout
    <Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='18'/>
    <Setter Property='Width' Value='33'/><Setter Property='Height' Value='31'/>
   </Style>
+  <SolidColorBrush x:Key='accentEdge' Color='#738844'/>
+  <SolidColorBrush x:Key='accent' Color='#E4FC53'/>
   <Style TargetType='TextBlock' x:Key='teamLabel'>
    <Setter Property='VerticalAlignment' Value='Center'/><Setter Property='FontWeight' Value='Bold'/>
    <Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='15'/>
@@ -399,6 +436,9 @@ namespace Hideout
      <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='9'/><ColumnDefinition Width='113'/></Grid.ColumnDefinitions>
      <Button x:Name='Apply' Style='{StaticResource button}' Background='#E4FC53' BorderBrush='#E4FC53' Foreground='#13201F' FontSize='15' FontWeight='Bold'/>
      <Button x:Name='Next' Style='{StaticResource button}' Grid.Column='2' Content='下一关 / 轮'/>
+     <Border x:Name='Format' Grid.Column='2' Background='#1A2A33' CornerRadius='8' ToolTip='每半场 12 回合，先赢 13 回合获胜。12∶12 平局，不加时。'>
+      <TextBlock Text='竞技 · 先赢 13' Foreground='{StaticResource green}' VerticalAlignment='Center' HorizontalAlignment='Center' FontWeight='SemiBold'/>
+     </Border>
     </Grid>
     <Border Height='1' Background='#344150' Margin='0,11,0,8'/>
     <Grid>
@@ -430,7 +470,7 @@ namespace Hideout
     </Grid>
     <Grid Height='34' Margin='0,7,0,0'>
      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='10'/><ColumnDefinition/></Grid.ColumnDefinitions>
-     <Button x:Name='restart' Style='{StaticResource button}' Content='重开回合'/>
+     <Button x:Name='restart' Style='{StaticResource button}' Content='重开比赛'/>
      <Button x:Name='clear' Style='{StaticResource button}' Grid.Column='2' Content='恢复方案'/>
     </Grid>
    </StackPanel>

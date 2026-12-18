@@ -41,6 +41,16 @@
    <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="Bold"/>
    <Setter Property="Background" Value="{StaticResource accent}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="#141C1C"/>
   </Style>
+  <Style TargetType="Button" x:Key="botStep" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Width" Value="33"/><Setter Property="Height" Value="33"/>
+   <Setter Property="Padding" Value="0"/><Setter Property="FontFamily" Value="Segoe UI"/>
+   <Setter Property="FontSize" Value="19"/><Setter Property="Background" Value="#344151"/>
+  </Style>
+  <Style TargetType="TextBlock" x:Key="botTotal">
+   <Setter Property="Width" Value="36"/><Setter Property="TextAlignment" Value="Center"/>
+   <Setter Property="FontFamily" Value="Bahnschrift"/><Setter Property="FontSize" Value="19"/>
+   <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FontWeight" Value="Bold"/>
+  </Style>
   <Style TargetType="TextBlock" x:Key="num">
    <Setter Property="FontFamily" Value="Bahnschrift"/><Setter Property="FontSize" Value="16"/>
    <Setter Property="FontWeight" Value="Bold"/><Setter Property="Foreground" Value="{StaticResource accent}"/>
@@ -70,7 +80,7 @@
     </Canvas>
    </Viewbox>
    <TextBlock FontSize="24" Margin="14,0,0,1" VerticalAlignment="Center" FontWeight="Bold">藏猫行动</TextBlock>
-   <TextBlock FontSize="14" Foreground="#E4FC53" FontFamily="Bahnschrift" Margin="7,4,0,0" VerticalAlignment="Center">4.1</TextBlock>
+   <TextBlock FontSize="14" Foreground="#E4FC53" FontFamily="Bahnschrift" Margin="7,4,0,0" VerticalAlignment="Center">4.1.3</TextBlock>
    <Border Width="1" Background="#39424E" Height="22" Margin="18,0"/>
    <Button x:Name="BotTab" Style="{StaticResource bare}" Padding="17,0" FontSize="16" Height="40" Content="好友人机"/>
    <Button x:Name="HideTab" Style="{StaticResource bare}" Padding="17,0" FontSize="16" Height="40" Margin="6,0,0,0" Content="工坊躲猫猫"/>
@@ -162,9 +172,9 @@
     <UniformGrid x:Name="ArenaChoices" Columns="5" Height="40" Margin="89,0,-4,0"/>
    </Grid>
    <Grid Grid.Row="3">
-    <TextBlock Text="我方阵营" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <TextBlock Text="开局阵营" VerticalAlignment="Center" FontWeight="DemiBold"/>
     <UniformGrid x:Name="SideChoices" Columns="2" Height="40" Margin="89,0,0,0" Width="168" HorizontalAlignment="Left"/>
-    <TextBlock Text="敌方人数" Margin="281,0,0,0" VerticalAlignment="Center" FontWeight="DemiBold"/>
+    <TextBlock x:Name="EnemyCaption" Text="敌方人数" Margin="281,0,0,0" VerticalAlignment="Center" FontWeight="DemiBold"/>
     <UniformGrid x:Name="CountChoices" Columns="5" Height="40" Margin="361,0,-4,0"/>
    </Grid>
    <Grid Grid.Row="4">
@@ -183,6 +193,29 @@
     <Grid Margin="18,0">
      <StackPanel VerticalAlignment="Center">
       <TextBlock x:Name="Matchup" FontWeight="Bold" FontSize="18"/>
+      <Grid x:Name="LiveRoster" Width="430" Height="43" HorizontalAlignment="Left" Visibility="Collapsed">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Border x:Name="AllyPanel" CornerRadius="11" Padding="10,0,5,0">
+        <Grid>
+         <TextBlock x:Name="AllyTitle" VerticalAlignment="Center" FontWeight="Bold" FontSize="14"/>
+         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="AllyMinus" Content="−" Style="{StaticResource botStep}" ToolTip="移除一名我方人机"/>
+          <TextBlock x:Name="AllyCount" Style="{StaticResource botTotal}"/>
+          <Button x:Name="AllyPlus" Content="+" Style="{StaticResource botStep}" Foreground="{StaticResource accent}" BorderBrush="#738844" Background="#303C37" ToolTip="加入一名我方人机"/>
+         </StackPanel>
+        </Grid>
+       </Border>
+       <Border x:Name="EnemyPanel" Grid.Column="2" CornerRadius="11" Padding="10,0,5,0">
+        <Grid>
+         <TextBlock x:Name="EnemyTitle" VerticalAlignment="Center" FontWeight="Bold" FontSize="14"/>
+         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="EnemyMinus" Content="−" Style="{StaticResource botStep}" ToolTip="移除一名敌方人机，至少保留一名"/>
+          <TextBlock x:Name="EnemyCount" Style="{StaticResource botTotal}"/>
+          <Button x:Name="EnemyPlus" Content="+" Style="{StaticResource botStep}" ToolTip="加入一名敌方人机"/>
+         </StackPanel>
+        </Grid>
+       </Border>
+      </Grid>
       <TextBlock x:Name="ApplyNote" Margin="0,9,0,0" FontSize="14" Foreground="#B9C7DA" MaxWidth="424" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
      </StackPanel>
      <Button x:Name="Setup" Height="46" Width="155" FontSize="15" Background="#293733" Foreground="{StaticResource accent}" BorderBrush="#617448" HorizontalAlignment="Right"/>

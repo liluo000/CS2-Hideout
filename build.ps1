@@ -34,7 +34,7 @@ if ($Test) {
         & $hudExe
         if ($LASTEXITCODE -ne 0) { throw 'HUD validation failed.' }
     } finally { Pop-Location }
-    & $compiler @options /t:exe "/out:$OutDir\StageTests.exe" Stage.cs stagetest\Tests.cs
+    & $compiler @options /t:exe "/out:$OutDir\StageTests.exe" Bundle.cs Stage.cs stagetest\Tests.cs
     if ($LASTEXITCODE -ne 0) { throw 'Stage compile failed.' }
     & "$OutDir\StageTests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Stage validation failed.' }
@@ -42,7 +42,7 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Bot plan compile failed.' }
     & "$OutDir\PlanTests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Bot plan validation failed.' }
-    & $compiler @options /t:exe "/out:$OutDir\SessionTests.exe" BotSession.cs sessiontest\Tests.cs
+    & $compiler @options /t:exe "/out:$OutDir\SessionTests.exe" Bundle.cs BotSession.cs sessiontest\Tests.cs
     if ($LASTEXITCODE -ne 0) { throw 'Session compile failed.' }
     & "$OutDir\SessionTests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Session validation failed.' }
@@ -62,6 +62,15 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Test compile failed.' }
     & "$OutDir\Tests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Validation failed.' }
+    & $compiler @options @resources /t:exe /main:Hideout.Fake "/out:$OutDir\Regression.exe" @sources regression\Desktop.cs
+    if ($LASTEXITCODE -ne 0) {throw 'Regression compile failed.'}
+    $checks=& "$OutDir\Regression.exe"
+    $checks
+    if ($LASTEXITCODE -ne 0 -or ($checks -match '^FAIL ') -or !($checks -match '^PASS watcher restored')) {throw 'Desktop regression failed.'}
+    & $compiler @options @resources /t:exe /main:Hideout.Probe "/out:$OutDir\PathProbe.exe" regression\Paths.cs BotEngine.cs BotPlan.cs BotSession.cs Stage.cs Bundle.cs server\Actions.cs Party.cs
+    if ($LASTEXITCODE -ne 0) {throw 'Path probe compile failed.'}
+    & "$OutDir\PathProbe.exe"
+    if ($LASTEXITCODE -ne 0) {throw 'Path regression failed.'}
 }
 if (Test-Path -LiteralPath 'Hideout.ico') { $options += '/win32icon:Hideout.ico' }
 & $compiler @options @resources /t:winexe "/out:$OutDir\Hideout.exe" @sources

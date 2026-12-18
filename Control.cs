@@ -28,6 +28,20 @@ namespace Hideout
                 if(outbound!=null) {Note("等上一条指令确认后再操作。");return;}
                 if(!RoomActions.Allowed(action,room.Plan.Mode,room.Plan.Side))
                 {Note("当前玩法不支持此操作。");return;}
+                // The F8 overlay confirms in place. Command library actions need a separate warning.
+                if(ModalVisible && room.Plan.Mode==0 && (action=="restart" || RoomActions.Scouts(action)))
+                {
+                    string key=run.Key, code=room.Plan.Code();
+                    Dialog("确认重开比赛",action=="restart"?"重开会清空双方比分，恢复开局阵营。":
+                        "切换跳狙规则会重开比赛，清空双方比分。","只调整人数、难度或瞄准偏好时，可直接应用并保留比分。",
+                        false,"确认重开",()=>{
+                            Dismiss();
+                            if(key!=run.Key || !Connected || room.Plan==null || room.Plan.Code()!=code)
+                            {Note("房间状态已变化，请重新确认操作。");return;}
+                            CommandAction(action);
+                        },"取消",Dismiss);
+                    return;
+                }
                 if(ModalVisible)Dismiss();
                 SendPlan(action,room.Plan.Clone());
                 return;
@@ -42,9 +56,9 @@ namespace Hideout
         }
         string RoomDiagnostics()
         {
-            string report="藏猫行动 4.1 · 内置 1.4.10 · "+ProfileName+"档\n";
+            string report="藏猫行动 4.1.3 · 内置 1.4.10 · "+ProfileName+"档\n";
             var active=room!=null && room.Plan!=null ? room.Plan : (initial??plan);
-            report+=BotPlan.Codes[active.Arena]+" · "+BotPlan.Modes[active.Mode]+" · "+BotPlan.Teams[active.Side]+
+            report+=BotPlan.Codes[active.Arena]+" · "+BotPlan.Modes[active.Mode]+" · "+BotPlan.Teams[room!=null && room.Plan!=null ? room.Side : active.Side]+
                 " · 方案 "+active.Count+" 机 · "+BotPlan.Skills[active.Skill]+"\n";
             if(room==null) return report+"尚未收到插件状态。请确认已进图，在控制台检查 css_plugins list。";
             report+=(Connected ? "已连接" : "等待连接")+" · "+room.People+" 人 · "+room.Bots+" 机";

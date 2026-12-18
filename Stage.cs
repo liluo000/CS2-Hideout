@@ -30,7 +30,10 @@ namespace Hideout
             string path = Path.GetFullPath(root).TrimEnd('\\');
             if (path.Length < 4 || new DriveInfo(path.Substring(0,3)).DriveType == DriveType.Network)
                 throw new IOException("请选择本地游戏目录。");
-            return path;
+            // Move must use the same drive syntax for both ends. Reserve
+            // the full receipt, staging directory and filename together.
+            int receiptLength = 1 + Prefix.Length + 24 + 1 + 24;
+            return GamePath.ForIO(path, receiptLength + @"\room\".Length + Library.Length);
         }
         public static string Location(string root) { return Path.Combine(Base(root), Target); }
 
@@ -63,7 +66,7 @@ namespace Hideout
             try
             {
                 string path = Base(root);
-                return DirectoryTree(path) && (Receipts(path).Length!=0 || DirectoryTree(Location(path)));
+                return DirectoryTree(path) && (Receipts(path).Length!=0 || DirectoryTree(Path.Combine(path, Target)));
             }
             catch (Exception) { return true; } // A link or access error must not look safe to overwrite.
         }
@@ -123,7 +126,7 @@ namespace Hideout
                 throw new InvalidOperationException("本次会话密钥不符合要求。");
             Locked(dll,delegate {
                 var path=Base(root);
-                var location=Location(path);
+                var location=Path.Combine(path, Target);
                 if (!DirectoryTree(Path.GetDirectoryName(location)))
                     throw new IOException("未找到 CounterStrikeSharp 的 plugins 目录。");
                 if (Exists(location,true) || Receipts(path).Length!=0)
@@ -175,7 +178,7 @@ namespace Hideout
             Locked(dll,delegate {
                 string path=Base(root);
                 if (!DirectoryTree(path)) return;
-                string location=Location(path);
+                string location=Path.Combine(path, Target);
                 bool found=DirectoryTree(location);
                 var receipts=Receipts(path);
                 if (!found && receipts.Length==0) return;

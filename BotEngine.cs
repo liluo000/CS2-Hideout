@@ -37,7 +37,7 @@ namespace Hideout
                     if(payload==null || payload.Length<1024)
                     { b.Problem="内置增强包不完整，请重新获取藏猫行动。";return b; }
                 }
-                string vpk = Path.Combine(root, @"overrides\botprofile.vpk");
+                string vpk = GamePath.Child(Path.GetFullPath(root), @"overrides\botprofile.vpk");
                 if (!File.Exists(vpk)) { b.Profile = "混合"; return b; }
                 switch (Hash(vpk))
                 {
@@ -80,6 +80,8 @@ namespace Hideout
         public string Root { get; private set; }
         public bool Active { get { return !String.IsNullOrEmpty(Root); } }
         public bool SeenGame { get; private set; }
+        public bool WaitingForLaunch { get { return Active && !SeenGame && waiting.IsRunning &&
+            waiting.Elapsed < TimeSpan.FromMinutes(3); } }
         public BotRun(Desktop system) { os = system; }
         public void Start(string path, string steam, int arena=0, BotPlan initial=null, int profile=-1)
         {
@@ -111,7 +113,7 @@ namespace Hideout
                 BotSession.Enable(path);
                 if(os.GameOpen()) throw new InvalidOperationException("CS2 已启动，退出后请先恢复配置。");
                 Key=session;
-                os.PrivateLaunch(steam,BotPlan.Codes[arena]);
+                os.PrivateLaunch(steam,BotPlan.Codes[arena],initial==null || initial.Mode==0);
                 waiting.Restart();
             }
             catch
@@ -134,8 +136,7 @@ namespace Hideout
         {
             if (!Active) return false;
             if (os.GameOpen()) { SeenGame = true; return false; }
-            if (!SeenGame && waiting.Elapsed < TimeSpan.FromMinutes(3)) return false;
-            return true;
+            return !WaitingForLaunch;
         }
         public bool Update()
         {

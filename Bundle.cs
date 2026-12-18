@@ -10,8 +10,30 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
+// This build uses csc directly, without an SDK-generated target attribute.
+// Opt into the 4.8 path parser before the first framework IO call.
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
 namespace Hideout
 {
+    internal static class GamePath
+    {
+        // Only call after local-drive validation and normalization. The extended
+        // syntax does not translate "/" or trim trailing spaces and dots.
+        // Reserve the entire suffix for paths that get more components later.
+        internal static string ForIO(string path, int suffix = 0)
+        {
+            if (path.Length + suffix < 248 || path.StartsWith(@"\\?\",StringComparison.Ordinal)) return path;
+            if (path.Split('\\').Any(s => s.EndsWith(".",StringComparison.Ordinal) || s.EndsWith(" ",StringComparison.Ordinal)))
+                throw new IOException("游戏目录名结尾含空格或句号，请检查路径。");
+            return @"\\?\"+path;
+        }
+        internal static string Child(string root, string relative)
+        {
+            return ForIO(Path.Combine(root,relative.Replace('/','\\')));
+        }
+    }
+
     // The receipt is written before extraction, then atomically replaced once all
     // new files are ready. No game path is changed before this second commit.
     // Moving files within the same volume preserves both their identity and ACLs.
@@ -45,10 +67,10 @@ namespace Hideout
             internal int Preparing;
             internal readonly List<string> Directories = new List<string>();
             internal readonly List<Item> Files = new List<Item>();
-            internal string Marker { get { return Path.Combine(Root,Receipt); } }
-            internal string Folder { get { return Path.Combine(Root,Cache+Id); } }
-            internal string Temp(int i) { return Path.Combine(Folder,i+".new"); }
-            internal string Backup(int i) { return Path.Combine(Folder,i+".old"); }
+            internal string Marker { get { return GamePath.Child(Root,Receipt); } }
+            internal string Folder { get { return GamePath.Child(Root,Cache+Id); } }
+            internal string Temp(int i) { return GamePath.Child(Folder,i+".new"); }
+            internal string Backup(int i) { return GamePath.Child(Folder,i+".old"); }
         }
 
         [DllImport("kernel32.dll", EntryPoint="CreateDirectoryW", CharSet=CharSet.Unicode, SetLastError=true)]
@@ -150,7 +172,7 @@ namespace Hideout
                 Version required;
                 if (!Version.TryParse(expected.Substring(subtree.Length).Split('/')[0],out required))
                     throw new InvalidDataException(Invalid);
-                var folder=Path.Combine(root,subtree.TrimEnd('/'));
+                var folder=GamePath.Child(root,subtree.TrimEnd('/'));
                 if (!Tree(folder)) continue;
                 foreach (string dir in Directory.EnumerateDirectories(folder))
                 {
@@ -214,7 +236,7 @@ namespace Hideout
                     name=Profile;
                 }
                 var job=new Item { Name=name, Entry=pair.Value };
-                string file=Path.Combine(root,name);
+                string file=GamePath.Child(root,name);
                 if (FileHere(file))
                 {
                     string ext=Path.GetExtension(name);
@@ -230,7 +252,7 @@ namespace Hideout
                 {
                     string part=name.Substring(0,i);
                     if (entries.ContainsKey(part)) throw new InvalidDataException(Invalid);
-                    if (dirs.Add(part) && !Tree(Path.Combine(root,part))) plan.Directories.Add(part);
+                    if (dirs.Add(part) && !Tree(GamePath.Child(root,part))) plan.Directories.Add(part);
                 }
                 plan.Files.Add(job);
             }
@@ -250,7 +272,7 @@ namespace Hideout
                     text.Append('\n').Append(job.Name).Append('\t').Append(job.After).Append('\t').Append(job.Before);
             }
             var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(text.ToString()),Context(plan.Root),DataProtectionScope.CurrentUser);
-            string tmp=ready ? Path.Combine(plan.Folder,"next") : plan.Marker+"-"+plan.Id;
+            string tmp=ready ? GamePath.Child(plan.Folder,"next") : GamePath.Child(plan.Root,Receipt+"-"+plan.Id);
             if (!Tree(Path.GetDirectoryName(tmp))) throw new IOException(Unsafe);
             using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {
@@ -270,7 +292,7 @@ namespace Hideout
         }
         static Plan Load(string root)
         {
-            string path=Path.Combine(root,Receipt);
+            string path=GamePath.Child(root,Receipt);
             if (!FileHere(path) || new FileInfo(path).Length>4*1024*1024) throw new IOException(Conflict);
             byte[] plain;
             try { plain=ProtectedData.Unprotect(File.ReadAllBytes(path),Context(root),DataProtectionScope.CurrentUser); }
@@ -300,11 +322,11 @@ namespace Hideout
             NewFolder(plan.Folder);
             for (int i=0;i<plan.Files.Count;i++) Extract(plan,i);
             Save(plan,true);
-            foreach(var dir in plan.Directories) NewFolder(Path.Combine(plan.Root,dir));
+            foreach(var dir in plan.Directories) NewFolder(GamePath.Child(plan.Root,dir));
             for (int i=0;i<plan.Files.Count;i++)
             {
                 var job=plan.Files[i];
-                string file=Path.Combine(plan.Root,job.Name),temp=plan.Temp(i);
+                string file=GamePath.Child(plan.Root,job.Name),temp=plan.Temp(i);
                 if (!FileHere(temp) || !Matches(temp,job.After) || !Tree(Path.GetDirectoryName(file)))
                     throw new IOException(Conflict);
                 if (job.Before!="")
@@ -318,7 +340,7 @@ namespace Hideout
         static void Recover(Plan plan,int i)
         {
             var job=plan.Files[i];
-            string file=Path.Combine(plan.Root,job.Name),backup=plan.Backup(i),temp=plan.Temp(i);
+            string file=GamePath.Child(plan.Root,job.Name),backup=plan.Backup(i),temp=plan.Temp(i);
             bool staged=FileHere(temp),saved=FileHere(backup),live=FileHere(file);
             if (staged && !Matches(temp,job.After)) throw new IOException(Conflict);
             if (saved)
@@ -330,9 +352,9 @@ namespace Hideout
                     else
                     {
                         // Keep a changed override outside plugins so the loader cannot pick it up.
-                        var keep=Path.Combine(plan.Root,".hideout-preserved-"+plan.Id);
+                        var keep=GamePath.Child(plan.Root,".hideout-preserved-"+plan.Id);
                         if (!Tree(keep)) NewFolder(keep);
-                        File.Move(file,Path.Combine(keep,Path.GetFileName(file)));
+                        File.Move(file,GamePath.Child(keep,Path.GetFileName(file)));
                     }
                 }
                 if (!Tree(Path.GetDirectoryName(file)) || !FileHere(backup)) throw new IOException(Conflict);
@@ -347,14 +369,14 @@ namespace Hideout
         }
         static void Undo(string root)
         {
-            if (!FileHere(Path.Combine(root,Receipt))) return;
+            if (!FileHere(GamePath.Child(root,Receipt))) return;
             var plan=Load(root);
             // An interrupted extraction has never modified a target. Only its
             // numbered temporary slots and unfinished second receipt are ours.
             if (plan.Preparing!=0)
             {
                 for (int i=0;i<plan.Preparing;i++) if (FileHere(plan.Temp(i))) File.Delete(plan.Temp(i));
-                string next=Path.Combine(plan.Folder,"next");
+                string next=GamePath.Child(plan.Folder,"next");
                 if (FileHere(next)) File.Delete(next);
             }
             // If a backup was damaged, leave the entire active installation
@@ -363,11 +385,11 @@ namespace Hideout
             {
                 var job=plan.Files[i];
                 if (job.Before=="") continue;
-                string original=FileHere(plan.Backup(i)) ? plan.Backup(i) : Path.Combine(root,job.Name);
+                string original=FileHere(plan.Backup(i)) ? plan.Backup(i) : GamePath.Child(root,job.Name);
                 if (!FileHere(original) || !Matches(original,job.Before)) throw new IOException(Conflict);
             }
             for (int i=plan.Files.Count-1;i>=0;i--) Recover(plan,i);
-            for (int i=plan.Directories.Count-1;i>=0;i--) Empty(Path.Combine(root,plan.Directories[i]));
+            for (int i=plan.Directories.Count-1;i>=0;i--) Empty(GamePath.Child(root,plan.Directories[i]));
             Empty(plan.Folder);
             if (Tree(plan.Folder) || Load(root).Id!=plan.Id) throw new IOException(Conflict);
             File.Delete(plan.Marker);
@@ -389,7 +411,7 @@ namespace Hideout
         public static bool Present(string root)
         {
             if (String.IsNullOrWhiteSpace(root)) return false;
-            try { return FileHere(Path.Combine(Base(root),Receipt)); }
+            try { return FileHere(GamePath.Child(Base(root),Receipt)); }
             catch (Exception) { return true; }
         }
         public static void Remove(string root) { Locked(delegate { Undo(Base(root)); }); }
@@ -407,7 +429,7 @@ namespace Hideout
             Locked(delegate {
                 root=Base(root);
                 if (!Tree(root)) throw new DirectoryNotFoundException("找不到游戏目录。");
-                if (Exists(Path.Combine(root,Receipt),false)) throw new IOException("请先恢复上次的增强组件。");
+                if (Exists(GamePath.Child(root,Receipt),false)) throw new IOException("请先恢复上次的增强组件。");
                 using(var archive=new ZipArchive(input,ZipArchiveMode.Read,true))
                 {
                     var plan=Inspect(root,profile,archive);

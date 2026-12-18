@@ -44,7 +44,7 @@ namespace Hideout
             string root = Path.GetFullPath(path).TrimEnd('\\');
             if (root.Length < 4 || new DriveInfo(root.Substring(0, 3)).DriveType == DriveType.Network)
                 throw new IOException("游戏目录必须位于本地磁盘。");
-            for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
+            for (var dir = new DirectoryInfo(GamePath.ForIO(root)); dir != null; dir = dir.Parent)
                 if ((File.GetAttributes(dir.FullName) & FileAttributes.ReparsePoint) != 0)
                     throw new IOException("游戏路径包含重解析点，已停止切换。");
             return root;
@@ -82,7 +82,8 @@ namespace Hideout
         static Snapshot Read(string root)
         {
             var s = new Snapshot { State = BotState.Conflict };
-            string current = Path.Combine(root, Target), backup = Path.Combine(root, BackupName);
+            string io = GamePath.ForIO(root, 57); // longest sibling is the unique .tmp file
+            string current = Path.Combine(io, Target), backup = Path.Combine(io, BackupName);
             bool saved = Exists(backup);
             if (!Exists(current))
             {
@@ -128,8 +129,9 @@ namespace Hideout
         // Verify that file too, in case another writer raced the final comparison.
         static void Swap(string root, Snapshot s, bool enable)
         {
-            string current = Path.Combine(root, Target), backup = Path.Combine(root, BackupName);
-            string stage = Path.Combine(root, "gameinfo.gi.hideout-" + Guid.NewGuid().ToString("N") + ".tmp");
+            string io = GamePath.ForIO(root, 57); // longest sibling is the unique .tmp file
+            string current = Path.Combine(io, Target), backup = Path.Combine(io, BackupName);
+            string stage = Path.Combine(io, "gameinfo.gi.hideout-" + Guid.NewGuid().ToString("N") + ".tmp");
             string source = enable ? stage : backup, displaced = enable ? backup : stage;
             byte[] before = enable ? s.Original : s.Modified, after = enable ? s.Modified : s.Original;
             bool created = false;

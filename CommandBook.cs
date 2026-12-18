@@ -140,7 +140,7 @@ namespace Hideout
                 Add(1,"ctsub","CT 人机 −1","仅私房可精确移除一名",Cold,"警 减少");
                 Add(1,"tadd","T 人机 +1","增加一名恐怖分子",Warm,"匪");
                 Add(1,"tsub","T 人机 −1","仅私房可精确移除一名",Warm,"匪 减少");
-                Add(1,"restart","重开回合","重新开始当前对局",Brushes.White,"重启");
+                Add(1,"restart","重新开局","竞技比赛会清空双方比分",Brushes.White,"重启 重开比赛 重开回合");
                 Add(1,"clear","恢复方案","清除己方人机，恢复方案人数",Brushes.White,"清空 重置");
                 Add(2,"gunauto","恢复自主购买","交还武器选择权",Lemon,"bot_buy 默认");
                 for(int i=0;i<Weapons.Length;i++)
@@ -161,9 +161,9 @@ namespace Hideout
                 Add(5,"showbots","显示人机标记","计分板显示 BOT",Brushes.White,"名字 名称");
                 Add(5,"showplayers","选手名牌","使用拟真计分板样式",Brushes.White,"名字 名称");
                 Add(5,"freeze0","取消冻结","下回合直接开打",Warm,"准备时间");
-                Add(5,"freeze4","冻结 4 秒","恢复开局准备时间",Cold,"购买时间");
-                Add(5,"scoutson","跳狙飞人 · 开","低重力与 SSG 08，重开本轮",Warm,"scouts_on");
-                Add(5,"scoutsoff","跳狙飞人 · 关","还原重力，重开本轮",Cold,"scouts_off");
+                Add(5,"freeze4","冻结 4 秒","自定义准备时间，竞技默认 15 秒",Cold,"购买时间");
+                Add(5,"scoutson","跳狙飞人 · 开","低重力与 SSG 08，重开比赛",Warm,"scouts_on");
+                Add(5,"scoutsoff","跳狙飞人 · 关","还原重力，重开比赛",Cold,"scouts_off");
                 using(var stream=typeof(AppWindow).Assembly.GetManifestResourceStream("Commands.txt"))
                 {
                     if(stream==null)return;
