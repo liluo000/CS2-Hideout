@@ -51,7 +51,7 @@ internal sealed class Channel : IDisposable
         if (Environment.TickCount64-Interlocked.Read(ref lastPulse)>4500) return "WAIT";
         if (a[1]=="poll" && a.Length==2) return view;
         if (a.Length!=5 || !int.TryParse(a[1],NumberStyles.None,CultureInfo.InvariantCulture,out int id) || id<1 ||
-            a[2] is not ("start" or "tune" or "next" or "map") || Plan.Decode(a[3]) is not Plan p ||
+            (a[2] is not ("start" or "tune" or "next" or "map") && !HideoutShared.RoomActions.Known(a[2])) || Plan.Decode(a[3]) is not Plan p ||
             a[4] is not ("0" or "1")) return "DENY";
         if (id>high)
         {

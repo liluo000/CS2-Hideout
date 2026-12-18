@@ -1,4 +1,6 @@
 using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Modules.Utils;
+using HideoutShared;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
 using System.Runtime.InteropServices;
@@ -9,7 +11,7 @@ namespace HideoutRoom;
 public sealed partial class Room : BasePlugin
 {
     public override string ModuleName => "HideoutRoom";
-    public override string ModuleVersion => "4.0.0";
+    public override string ModuleVersion => "4.1.0";
     public override string ModuleAuthor => "Hideout";
     private Plan? config;
     private string summary = "";
@@ -18,7 +20,8 @@ public sealed partial class Room : BasePlugin
     string result="等待队长", relay="";
     int ack, index=-1, ticks;
     int switchTicks;
-    Plan? changing;
+    Plan? changing, boot;
+    bool bootRotate;
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
     static extern IntPtr GetCommandLineW();
     public override void Load(bool hotReload)
@@ -29,7 +32,10 @@ public sealed partial class Room : BasePlugin
             Regex.IsMatch(cmd,@"(?:^|\s)-dedicated(?=\s|$)",RegexOptions.IgnoreCase)) return;
         var file=Path.Combine(ModuleDirectory,".session");
         if(!File.Exists(file) || new FileInfo(file).Length!=64) return;
-        channel=new Channel(File.ReadAllText(file));
+        string key=File.ReadAllText(file);
+        channel=new Channel(key);
+        boot=Plan.Decode(RoomActions.InitialCode(key));
+        bootRotate=key[63]=='1';
         RegisterListener<Listeners.OnMapStart>(MapStart);
         RegisterListener<Listeners.OnMapEnd>(()=>{index=-1; started=false; relay=""; ending=true; GameUnload();});
         AddTimer(0.5f, Pulse, TimerFlags.REPEAT);
@@ -48,7 +54,12 @@ public sealed partial class Room : BasePlugin
         ticks=0; relay=""; summary=""; rotateNow=false; started=false;
         if(index<0) { config=null; rotate=false; result="请先进入支持的练习图"; }
         else if(changing!=null && changing.Arena==index) config=changing;
-        else if(config!=null && index>=0) config=config with {Arena=index};
+        else if(boot!=null && boot.Arena==index)
+        {
+            config=boot; rotate=bootRotate; boot=null;
+        }
+        else if(config!=null) config=config with {Arena=index};
+        if(index>=0) result=config!=null ? "正在自动开局" : "等待队长";
         changing=null; switchTicks=0;
         GameMapStart(name);
     }
@@ -76,6 +87,23 @@ public sealed partial class Room : BasePlugin
             else if(config.Mode!=p.Mode || config.Side!=p.Side || index!=p.Arena)
             {result="换图或换阵营需重新开局";return;}
         }
+        if(RoomActions.Known(req.Action))
+        {
+            // Use the active mode and side, never untrusted parameters from a stale window.
+            if(config==null || !RoomActions.Allowed(req.Action,config.Mode,config.Side))
+            { result="当前玩法不支持此操作"; return; }
+            if(RoomActions.Roster(req.Action)) result=Quick(req.Action);
+            else if(RoomActions.Scouts(req.Action)) result=Scouts(req.Action=="scoutson");
+            else if(req.Action.StartsWith("gun",StringComparison.Ordinal)) result=SetLoadout(req.Action);
+            else
+            {
+                Server.ExecuteCommand(RoomActions.ConsoleText(req.Action));
+                result=req.Action=="reroll" ? "已请求重抽，下次出生生效" :
+                    req.Action.StartsWith("style",StringComparison.Ordinal) ? "已发送报告样式指令" : "已发送私房规则指令";
+            }
+            return;
+        }
+        boot=null;
         GameApply(p,req.Action);
         started=true; config=p; rotate=req.Rotate;
         result=req.Action=="tune"?"已应用调整":req.Action=="next"?"已切换轮次":"已应用开局";
@@ -109,7 +137,9 @@ public sealed partial class Room : BasePlugin
             else relay="";
             string brief=summary.Replace('|','/').Replace('\r',' ').Replace('\n',' ');
             if(brief.Length>100)brief=brief[..100];
-            channel.Publish($"{ack}|{result}|{index}|{human}|{players.Length-human}|{relay}|{(started ? config?.Code : "")}|{(rotate?1:0)}|{brief}");
+            int ct=players.Count(p=>p.IsBot && p.Team==CsTeam.CounterTerrorist);
+            int t=players.Count(p=>p.IsBot && p.Team==CsTeam.Terrorist);
+            channel.Publish($"{ack}|{result}|{index}|{human}|{players.Length-human}|{relay}|{(started ? config?.Code : "")}|{(rotate?1:0)}|{brief}|{ct}|{t}");
         }
         catch(Exception e)
         {
