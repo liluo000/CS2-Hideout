@@ -88,8 +88,11 @@ internal static class BotPlanTests
         maxLength = Math.Max(command.Length, maxLength);
         Check(Regex.IsMatch(command, @"\A[a-zA-Z0-9_; ]{1,255}\z"), "single bounded ASCII command");
         string[] fragments = command.Split(';');
-        string[] expected = { "mp_autoteambalance 0", "mp_limitteams 0", "mp_humanteam " + team,
-            "bot_join_after_player 0", "bot_quota_mode normal", "bot_kick", "bot_join_team " + enemy,
+        Check(!command.Contains("mp_humanteam") && fragments.Contains("mp_free_armor 0") &&
+            fragments.Contains("mp_maxrounds 24") && fragments.Contains("mp_overtime_enable 0"),
+            "competitive setup allows halftime, no free armor, 24 rounds and no OT");
+        string[] expected = { "mp_autoteambalance 0", "mp_limitteams 0", "mp_free_armor 0",
+            "mp_maxrounds 24", "mp_overtime_enable 0", "bot_quota_mode normal", "bot_kick", "bot_join_team " + enemy,
             plan.Enhanced ? "bot_aim " + aim[plan.Aim] : "sv_auto_adjust_bot_difficulty 0",
             plan.Enhanced ? "bot_nades " + nades[plan.Nades] : "bot_difficulty " + plan.Skill,
             plan.Enhanced ? null : "custom_bot_difficulty " + (plan.Skill + 2),
