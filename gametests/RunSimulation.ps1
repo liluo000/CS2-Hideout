@@ -2,7 +2,7 @@ param([string]$CSSRoot = $env:CS2_CSSROOT)
 $ErrorActionPreference='Stop'
 if (!$CSSRoot){throw 'Supply -CSSRoot.'}
 $name = 'Simulation-' + [Guid]::NewGuid().ToString('N')
-$sources = @('server\Game.cs','server\Channel.cs','server\Actions.cs','server\Bridge.cs','gametests\Engine.sim')
+$sources = @('server\Game.cs','server\Channel.cs','server\Actions.cs','server\Bridge.cs','gametests\Engine.sim','gametests\RosterQA.sim','gametests\Continuity.sim','gametests\RosterExtra.sim')
 try {
     & "$PSScriptRoot\..\roslyn.ps1" -CSSRoot $CSSRoot -Sources $sources -OutputFile "gametests\$name.dll" -Program |
         Where-Object { $_ -notmatch ': warning CS0436:' }

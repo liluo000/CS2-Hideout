@@ -1,0 +1,136 @@
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Cvars;
+using CounterStrikeSharp.API.Modules.Utils;
+using HideoutShared;
+namespace HideoutRoom;
+public sealed partial class Room
+{
+    static void AdverseRoster()
+    {
+        int first=checks, failed=failures;
+        var originalMax=Server.MaxPlayers;
+        foreach(int side in new[]{0,1})
+        {
+            var plan=new Plan(0,0,side,5,2,0,2);
+            var ours=HumanTeam(plan);
+            var theirs=EnemyTeam(plan);
+            string our=side==0?"ct":"t",opp=side==0?"t":"ct";
+            void Run(Action<Room> action)
+            {
+                SessionKey=RoomActions.Seed(new string('b',64),plan.Code,false);
+                ConVar<int>.Find("game_mode").Value=1;
+                Server.MapName=Plan.Maps[0];
+                Server.Commands.Clear();Server.CurrentTime=0;Server.MaxPlayers=10;
+                Utilities.Proxy=new();
+                Utilities.People=[Player(0,ours)];
+                var room=new Room();
+                room.Load(false);
+                try
+                {
+                    room.Drive(6);
+                    for(int i=1;i<=5;i++) Utilities.People.Add(Player(i,theirs,true));
+                    room.Emit(new EventRoundPrestart());
+                    room.Emit(new EventRoundStart());
+                    room.Emit(new EventRoundFreezeEnd());
+                    room.Drive(4);
+                    Test(room.phase==PlayState.Live && room.lastQuota==5,"live 1v5");
+                    action(room);
+                }
+                finally{room.Unload(false);Server.MaxPlayers=originalMax;}
+            }
+            void Join(Room r,int number,CsTeam team,bool bot)
+            {
+                Utilities.People.Add(Player(number,team,bot));
+                r.Drive(6);
+            }
+            void Leave(Room r,int number)
+            {
+                var existing=Utilities.People.Single(c=>c.UserId==number);
+                r.Emit(new EventPlayerDisconnect{Userid=existing});
+                Utilities.People.Remove(existing);
+            }
+            Run(r=>{
+                for(int i=6;i<=9;i++){r.Quick(opp+"add");Join(r,i,theirs,true);}
+                Test(r.lastQuota==9 && r.lastFriendly==0,"1v9 full");
+                Leave(r,9); Join(r,9,ours,false);
+                Test(r.lastQuota==8 && r.lastFriendly==0,"late friend brings 2v8");
+                var ack=r.RequestFrame(1,opp+"sub",plan);
+                Test(r.lastQuota==7 && r.lastFriendly==0,$"R1 {our} host 1v9 -> friend joins 2v8 -> enemy - must target 2v7. got quota={r.lastQuota}, reply={ack[1]}");
+            });
+            Run(r=>{
+                for(int i=6;i<=9;i++){r.Quick(our+"add");Join(r,i,ours,true);}
+                Test(r.lastQuota==9 && r.lastFriendly==4,"5v5 full");
+                Leave(r,9);Join(r,9,ours,false);
+                Test(r.lastQuota==8 && r.lastFriendly==3,"late friend keeps 5v5");
+                var ack=r.RequestFrame(1,opp+"sub",plan);
+                Test(r.lastQuota==7 && r.lastFriendly==3,$"R2 {our} host 5v5, friend replaces bot -> enemy - must keep three allies; got {r.lastFriendly} allies, quota={r.lastQuota}, reply={ack[1]}");
+            });
+            Run(r=>{
+                for(int i=6;i<=8;i++){r.Quick(our+"add");Join(r,i,ours,true);}
+                Join(r,9,CsTeam.Spectator,false);
+                Test(r.View()[3]=="2" && Utilities.People.Count==10,"spectator counted in room");
+                int start=Server.Commands.Count;
+                var ack=r.RequestFrame(1,our+"add",plan);
+                Test(r.lastQuota==8 && !Server.Commands.Skip(start).Any(cmd=>cmd.StartsWith("bot_add ")),
+                    $"R3 {our} 1 host + 1 spectator + 8 bots in 10 slots. Rejected add expected. got quota={r.lastQuota}, reply={ack[1]}");
+            });
+            foreach(bool relative in new[]{false,true}) Run(r=>{
+                for(int i=1;i<=12;i++)
+                {
+                    r.Emit(new EventRoundEnd{Winner=(int)(i%2==0?ours:theirs)});
+                    Utilities.Proxy.GameRules.TotalRoundsPlayed=i;
+                    r.Drive(3);
+                    if(i<12){r.Emit(new EventRoundPrestart());r.Emit(new EventRoundStart());r.Emit(new EventRoundFreezeEnd());r.Drive(3);}
+                }
+                Test(r.challenge.Rounds==12 && r.View()[11]==side.ToString(),"halftime old side displayed");
+                // The user clicked before the swap, but the game processes it afterwards.
+                int firstCommand=Server.Commands.Count;
+                r.SendFrame("1|"+(relative?"ally":our)+"add|"+plan.Code+"|0");
+                foreach(var c in Utilities.People)c.Team=c.Team==ours?theirs:ours;
+                r.Emit(new EventRoundPrestart());r.Emit(new EventRoundStart());r.Drive(2);
+                var ack=r.View();
+                if(relative)
+                    Test(r.lastFriendly==1 && r.lastQuota==6 && ack[0]=="1" &&
+                        Server.Commands.Skip(firstCommand).Contains("bot_add "+opp),
+                        $"R4 {our} relative action after halftime: allies={r.lastFriendly}, quota={r.lastQuota}, reply={ack[1]}");
+                else
+                    Test(r.lastFriendly==0 && r.lastQuota==5 && ack[1].Contains("换边"),"R4 stale fixed-side request blocked");
+                int before=Server.Commands.Count;
+                var repeat=r.RequestFrame(2,"map",plan);
+                Test(r.changing==null && r.challenge.Rounds==12 && repeat[1].Contains("保留") &&
+                    !Server.Commands.Skip(before).Any(c=>c.Contains("changelevel")), "same map confirmation cannot reload a live match");
+            });
+            Run(r=>{
+                r.RequestFrame(1,"allyadd",plan);
+                Join(r,6,ours,true);
+                r.RequestFrame(2,"enemyadd",plan);
+                Join(r,7,theirs,true);
+                Test(r.lastFriendly==1 && r.lastQuota==7,"both relative add controls");
+                r.RequestFrame(3,"enemysub",plan);
+                Leave(r,7);
+                Test(r.lastFriendly==1 && r.lastQuota==6,"enemy - keeps ally");
+                r.RequestFrame(4,"allysub",plan);
+                Test(r.lastFriendly==0 && r.lastQuota==5,"ally - keeps enemy");
+            });
+            Run(r=>{
+                r.SendFrame("1|map|"+(plan with {Arena=1}).Code+"|0");
+                Server.MapName=Plan.Maps[2];
+                r.MapStart(Server.MapName);
+                r.Drive(6);
+                Test(r.changing==null && r.index==2 && r.ack==1 &&
+                     !Server.Commands.Any(c=>c.Contains("changelevel ")), "queued map request dropped after map changed");
+            });
+            Run(r=>{
+                Leave(r,1);
+                Join(r,6,theirs,true);
+                r.Quick(our+"add");
+                Join(r,1,theirs,true);
+                int moved=Utilities.People.Single(c=>c.Team==ours && c.IsBot).UserId!.Value;
+                Test(moved==1,$"R5 {our} low-id added bot placed wrongly; existing enemy #{moved} moved, new #1 remained enemy");
+            });
+        }
+        Server.MaxPlayers=originalMax;
+        Console.WriteLine($"Adverse roster: {checks-first} checks, {failures-failed} failures");
+    }
+}

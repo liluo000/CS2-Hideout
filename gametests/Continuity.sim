@@ -1,0 +1,101 @@
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Cvars;
+using CounterStrikeSharp.API.Modules.Utils;
+using HideoutShared;
+namespace HideoutRoom;
+public sealed partial class Room
+{
+    static void ContinuityProbe()
+    {
+        int before=checks, red=failures;
+        foreach(int side in new[]{0,1})
+        foreach(int played in new[]{1,2,12,13})
+        foreach(bool panel in new[]{true,false})
+        {
+            var plan=new Plan(Challenge.Normal,0,side,4,2,0,2);
+            SessionKey=RoomActions.Seed(new string('e',64),plan.Code,true);
+            Server.Commands.Clear();
+            Server.CurrentTime=0;
+            Server.MapName=Plan.Maps[0];
+            ConVar<int>.Find("game_mode").Value=1;
+            var host=Player(0,HumanTeam(plan));
+            Utilities.People=[host];
+            Utilities.Proxy=new();
+            Utilities.Scores=[];
+            var rules=Utilities.Proxy.GameRules;
+            var room=new Room();
+            string tag=$"side {side} played {played} restart via {(panel?"panel":"engine")}";
+            void Begin()
+            {
+                rules.RoundEndWinnerTeam=0;
+                rules.GameRestart=false;
+                rules.FreezePeriod=true;
+                room.Emit(new EventRoundPrestart());
+                room.Emit(new EventRoundStart());
+                room.Drive(3);
+                rules.FreezePeriod=false;
+                room.Emit(new EventRoundFreezeEnd());
+                room.Drive(3);
+            }
+            void Finish(int i)
+            {
+                rules.TotalRoundsPlayed=i;
+                rules.RoundEndWinnerTeam=(int)host.Team;
+                room.Emit(new EventRoundEnd{Winner=(int)host.Team});
+                room.Drive(2);
+            }
+            room.Load(false);
+            try
+            {
+                room.Drive(6);
+                for(int i=1;i<=4;i++) Utilities.People.Add(Player(i,EnemyTeam(plan),true));
+                Begin();
+                for(int i=1;i<=played;i++)
+                {
+                    // Keep the 13th round non-decisive, so a second-half
+                    // restart is distinct from the automatic end of a match.
+                    if(i==13)
+                    {
+                        rules.TotalRoundsPlayed=i;
+                        rules.RoundEndWinnerTeam=(int)EnemyTeam(room.ActiveGame!);
+                        room.Emit(new EventRoundEnd{Winner=rules.RoundEndWinnerTeam});
+                        room.Drive(2);
+                    }
+                    else Finish(i);
+                    if(i==12) foreach(var c in Utilities.People) c.Team=c.Team==HumanTeam(plan)?EnemyTeam(plan):HumanTeam(plan);
+                    Begin();
+                }
+                Test(room.phase==PlayState.Live && room.challenge.Wins==Math.Min(12,played) && room.changing==null,"setup "+tag);
+                // If a transient counter is zero but either side still has
+                // points, the old match must stay intact.
+                rules.TotalRoundsPlayed=0;
+                Utilities.Scores=[new(){TeamNum=2,Score=1},new(){TeamNum=3,Score=played-1}];
+                room.PrepareSides();
+                Test(room.challenge.Rounds==played && room.secondHalf==(played>=12),"ignore counter lag "+tag);
+                rules.TotalRoundsPlayed=played;
+                Utilities.Scores=[];
+                // The panel resets its own match state. In the engine-only case
+                // replay an external reset without a map change, then a fresh pistol.
+                if(panel) room.RequestFrame(1,"restart",plan);
+                else room.Dispatch(host,"mp_restartgame 1",out _);
+                rules.GameRestart=true;
+                room.Drive(1);
+                rules.TotalRoundsPlayed=0;
+                Utilities.Scores=[new(){TeamNum=2,Score=0},new(){TeamNum=3,Score=0}];
+                Begin();
+                var status=room.View()[8];
+                Test(room.challenge.Rounds==0 && room.challenge.Wins==0 && status.Contains("0∶0"),
+                    "C1 "+tag+" engine 0-0; observed "+status);
+                Finish(1);
+                Test(room.challenge.Rounds==1 && room.challenge.Wins==1 && room.ActiveGame?.Side==side && host.Team==HumanTeam(plan),
+                    "new pistol belongs to the restarted match "+tag);
+                Test(room.changing==null && !Server.Commands.Any(c=>c.Contains("changelevel ")),
+                    "C2 "+tag+" new game 1-0 triggered "+Server.Commands.LastOrDefault(c=>c.StartsWith("changelevel ")));
+                Console.WriteLine($"Trace {tag} / {status} / changelevel={room.changing!=null}");
+            }
+            finally { room.Unload(false); Utilities.Scores=[]; }
+        }
+        Console.WriteLine($"Continuity: {checks-before} checks, {failures-red} failures");
+    }
+}

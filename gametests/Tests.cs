@@ -14,12 +14,24 @@ internal static class GameplayTests
         var rng = new Random(91023);
         var a = new Challenge();
         var plan = new Plan(0,0,0,5,2,0,2);
-        for (int i=0; i<100; ++i)
+        // MR12: every possible decisive result in both directions, plus
+        // a regulation draw. No ten-round rotation or early 12-0 victory.
+        foreach (bool win in new[]{true,false})
+        for (int other=0;other<=11;other++)
         {
-            Test(a.EnemyCount(plan, 20, 5)==5,"classic stable");
-            Test(a.Finish(Challenge.Normal, i%2==0) == ((i+1)%10==0), "classic rotation");
+            a = new Challenge();
+            for (int i=1;i<=13+other;i++)
+            {
+                Test(a.EnemyCount(plan,20,5)==5,"classic stable");
+                Test(a.Finish(Challenge.Normal,i>other ? win : !win)==(i==13+other),
+                     $"MR12 rotation with {other} opposing wins at round {i}");
+            }
+            Test(a.Wins==(win?13:other) && a.Rounds==13+other && a.Stage==1,"MR12 final score");
         }
-        Test(a.Wins==50 && a.Rounds==100 && a.Stage==1,"score");
+        a = new Challenge();
+        for (int i=1;i<=24;i++)
+            Test(a.Finish(Challenge.Normal,i%2==0)==(i==24),"MR12 draw");
+        Test(a.Wins==12 && a.Rounds==24 && a.Stage==1,"MR12 12-12");
         a = new Challenge();
         for (int i=1; i<=10; ++i)
         {

@@ -3,6 +3,7 @@
 // session data, timers and transport keep tests independent of CS2 and Steam.
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Utils;
 using HideoutShared;
@@ -48,9 +49,21 @@ namespace CounterStrikeSharp.API.Modules.Cvars
         public T Value { get; set; } = default!;
     }
 }
+namespace CounterStrikeSharp.API.Modules.Commands
+{
+    public sealed class CommandInfo(string[] args,CCSPlayerController? caller)
+    {
+        public delegate HookResult CommandListenerCallback(CCSPlayerController? player,CommandInfo command);
+        public int ArgCount=>args.Length;
+        public string GetArg(int index)=>args[index];
+        public CCSPlayerController? CallingPlayer=>caller;
+        public string Reply="";
+        public void ReplyToCommand(string message)=>Reply=message;
+    }
+}
 namespace CounterStrikeSharp.API.Core
 {
-    public enum HookResult { Continue }
+    public enum HookResult { Continue, Changed, Handled, Stop }
     public enum HookMode { Pre, Post }
     public class EventRoundPrestart {}
     public class EventRoundStart {}
@@ -100,6 +113,25 @@ namespace CounterStrikeSharp.API.Core
             actions[typeof(T)] = e => handler((T)e,new());
         public void Emit<T>(T ev) where T:class => actions[typeof(T)](ev);
         protected void AddCommand(string name,string hint,Action<CCSPlayerController?,object> handler){}
+        readonly Dictionary<string,CommandInfo.CommandListenerCallback> commands=new(StringComparer.OrdinalIgnoreCase);
+        protected void AddCommandListener(string name,CommandInfo.CommandListenerCallback callback,HookMode mode=HookMode.Pre)
+        {
+            if(mode==HookMode.Pre) commands.Add(name,callback);
+        }
+        public HookResult Dispatch(CCSPlayerController? caller,string command,out string reply)
+        {
+            var args=command.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+            var info=new CommandInfo(args,caller);
+            var result=commands.TryGetValue(args[0],out var callback) ? callback(caller,info) : HookResult.Continue;
+            reply=info.Reply;
+            return result;
+        }
+    }
+    public class CCSTeam
+    {
+        public bool IsValid=true;
+        public byte TeamNum;
+        public int Score;
     }
     public class CCSGameRulesProxy
     {
@@ -109,11 +141,12 @@ namespace CounterStrikeSharp.API.Core
     public class CCSGameRules
     {
         public bool FreezePeriod, WarmupPeriod, MatchWaitingForResume, GameRestart;
-        public int RoundEndWinnerTeam;
+        public int RoundEndWinnerTeam, TotalRoundsPlayed;
         public void TerminateRound(float delay,object why){}
     }
     public class CCSPlayerController
     {
+        public int Slot;
         public bool IsValid=true, IsHLTV, IsBot, PawnIsAlive;
         public int? UserId;
         public CsTeam Team;
@@ -140,8 +173,9 @@ namespace CounterStrikeSharp.API
         public static List<CCSPlayerController> People=[];
         public static CCSGameRulesProxy Proxy=new();
         public static List<CCSPlayerController> GetPlayers()=>People.ToList();
+        public static CCSTeam[] Scores=[];
         public static IEnumerable<T> FindAllEntitiesByDesignerName<T>(string text) =>
-            new[]{Proxy}.OfType<T>();
+            text=="cs_team_manager" ? Scores.OfType<T>() : new[]{Proxy}.OfType<T>();
         public static void SetStateChanged(object o,string type,string name){}
     }
     public static class Server
@@ -152,7 +186,18 @@ namespace CounterStrikeSharp.API
         public static int MaxPlayers=20;
         public static List<string> Commands=[];
         public static void PrintToChatAll(string msg){}
-        public static void ExecuteCommand(string command)=>Commands.AddRange(command.Split(';'));
+        public static void ExecuteCommand(string command)
+        {
+            foreach(var c in command.Split(';',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries))
+            {
+                Commands.Add(c);
+                if (c.StartsWith("game_mode ") && int.TryParse(c[10..],out int mode))
+                    ConVar<int>.Find("game_mode").Value=mode;
+                string[] pair=c.Split(' ');
+                if(pair.Length==2 && pair[0] is "mp_maxrounds" or "mp_free_armor" or "mp_startmoney" or "mp_defuser_allocation")
+                    ConVar<int>.Find(pair[0]).Value=int.Parse(pair[1]);
+            }
+        }
     }
 }
 namespace HideoutRoom
@@ -172,6 +217,7 @@ namespace HideoutRoom
             Utilities.People=[host];
             Utilities.Proxy=new();
             var room=new Room();
+            ConVar<int>.Find("game_mode").Value=p.Mode==Challenge.Normal ? 1 : 0;
             room.GameLoad();
             room.GameMapStart("de_dust2");
             room.GameApply(p,"start");
@@ -217,6 +263,7 @@ namespace HideoutRoom
             {
                 var seed=new Plan(0,side,side,4,2,1,3);
                 SessionKey=RoomActions.Seed(new string('b',64),seed.Code,true);
+                ConVar<int>.Find("game_mode").Value=1;
                 Server.MapName=side==0 ? Plan.Maps[seed.Arena] : "";
                 Server.Commands.Clear();
                 Server.CurrentTime=0;
@@ -295,6 +342,7 @@ namespace HideoutRoom
                     var switching=r.RequestFrame(8,"map",next);
                     Test(switching[1]=="切换地图中" && r.changing==next &&
                         Server.Commands.Contains("changelevel "+Plan.Maps[next.Arena]),"map request");
+                    Test(ConVar<int>.Find("game_mode").Value==0,"challenge maps leave competitive mode");
                     r.EndMap!();
                     r.Drive(2);
                     Test(r.ending && r.index==-1 && !r.started && r.currentGame==null,
@@ -317,10 +365,434 @@ namespace HideoutRoom
             }
             Console.WriteLine($"Bridge cases: {checks-first} checks");
         }
+        static void CompetitiveCases()
+        {
+            int first=checks;
+            foreach(int side in new[]{0,1})
+            {
+                var seed=new Plan(0,0,side,3,2,1,1);
+                Start(seed,Player(0,CsTeam.None));
+                foreach(var expected in new[]{"mp_maxrounds 24","mp_match_can_clinch 1","mp_halftime 1",
+                    "mp_free_armor 0","mp_defuser_allocation 0","mp_startmoney 800","mp_freezetime 15",
+                    "mp_friendlyfire 1","mp_buytime 20","mp_roundtime_defuse 1.92","mp_c4timer 40",
+                    "mp_overtime_enable 0","mp_autoteambalance 0","mp_limitteams 0","mp_timelimit 0"})
+                {
+                    var name=expected.Split(' ')[0]+" ";
+                    var actual=Server.Commands.LastOrDefault(c=>c.StartsWith(name));
+                    Test(actual==expected,$"1v3 side {side}: expected {expected}, got {actual??"<unset>"}");
+                }
+                // Offline overrides arriving between launch and pistol spawns.
+                var guarded=Start(seed,Player(0,CsTeam.None));
+                ConVar<int>.Find("mp_free_armor").Value=2;
+                ConVar<int>.Find("mp_maxrounds").Value=1;
+                guarded.Emit(new EventRoundPrestart());
+                Test(ConVar<int>.Find("mp_free_armor").Value==0 && ConVar<int>.Find("mp_maxrounds").Value==24 &&
+                    Server.Commands.Count(c=>c.StartsWith("mp_restartgame "))==1,"repair late casual overrides before spawn");
+                PlayMatch(seed,draw:false);
+                PlayMatch(seed,draw:true);
+                ResumeAndRestart(seed);
+            }
+            SameMapSwitch();
+            Console.WriteLine($"Competitive cases: {checks-first} checks");
+        }
+        static void SameMapSwitch()
+        {
+            var classic=new Plan(Challenge.Normal,0,0,3,2,1,1);
+            var challengePlan=classic with {Mode=Challenge.Waves};
+            SessionKey=RoomActions.Seed(new string('d',64),classic.Code,false);
+            Server.MapName=Plan.Maps[0];
+            Server.Commands.Clear();
+            Server.CurrentTime=0;
+            Utilities.Proxy=new();
+            Utilities.People=[Player(0,CsTeam.None)];
+            // A previous casual map was still loaded on the first boot.
+            ConVar<int>.Find("game_mode").Value=0;
+            var r=new Room();
+            r.Load(false);
+            try
+            {
+                int id=0;
+                foreach(var target in new[]{classic,challengePlan,classic})
+                {
+                    if(id==0) r.Drive(6);
+                    else r.RequestFrame(id,"start",target);
+                    id++;
+                    int mode=target.Mode==Challenge.Normal ? 1 : 0;
+                    Test(ConVar<int>.Find("game_mode").Value==mode && r.changing==target &&
+                        Server.Commands.Count(c=>c=="changelevel de_dust2")==id,"reload same map for mode "+mode);
+                    r.EndMap!();
+                    // An offline map script can override the requested mode
+                    // a second time. Wait beyond two map switch timeouts.
+                    if(id==1) ConVar<int>.Find("game_mode").Value=0;
+                    r.NewMap!(Server.MapName);
+                    if(id==1)
+                    {
+                        r.Drive(140);
+                        Test(Server.Commands.Count(c=>c.StartsWith("changelevel "))==1 && r.changing==null,
+                            "repeated mode mismatch cannot trigger a reload loop");
+                        var view=r.View();
+                        Test(!r.started && r.currentGame==null && view[6]=="" && view[1].Contains("竞技") &&
+                            !Server.Commands.Any(c=>c.StartsWith("mp_restartgame ")),
+                            "no competitive session reported or started under casual rules");
+                        ConVar<int>.Find("game_mode").Value=1;
+                    }
+                    r.Drive(6);
+                    Test(r.changing==null && r.started && r.config==target &&
+                        Server.Commands.Count(c=>c=="mp_restartgame 1")==id,"start once in new mode "+mode);
+                }
+            }
+            finally { r.Unload(false); }
+        }
+        static void ResumeAndRestart(Plan seed)
+        {
+            var host=Player(0,HumanTeam(seed));
+            var room=Start(seed,host);
+            var rules=Utilities.Proxy.GameRules;
+            var foes=Enumerable.Range(1,3).Select(i=>Player(i,EnemyTeam(seed),true)).ToList();
+            Utilities.People.AddRange(foes);
+            // A missed callback must not force switched players back onto the
+            // first-half teams if CS2 already reports twelve rounds played.
+            for(int i=1;i<=12;i++)
+            {
+                room.Emit(new EventRoundPrestart());
+                room.Emit(new EventRoundStart());
+                room.Emit(new EventRoundFreezeEnd());
+                if(i<12)
+                {
+                    room.Emit(new EventRoundEnd{Winner=(int)(i%2==0?HumanTeam(seed):EnemyTeam(seed))});
+                    rules.TotalRoundsPlayed=i;
+                }
+            }
+            rules.TotalRoundsPlayed=12;
+            host.Team=EnemyTeam(seed);
+            foreach(var b in foes) b.Team=HumanTeam(seed);
+            Utilities.Scores=[new(){TeamNum=(byte)EnemyTeam(seed),Score=6},new(){TeamNum=(byte)HumanTeam(seed),Score=6}];
+            room.Emit(new EventRoundPrestart());
+            room.Emit(new EventRoundStart());
+            room.Emit(new EventRoundFreezeEnd());
+            room.RunFor(3);
+            Test(room.phase==PlayState.Live && host.Team==EnemyTeam(seed) &&
+                foes.All(c=>c.Team==HumanTeam(seed)),"recover native second half");
+            Test(room.challenge.Wins==6 && room.challenge.Rounds==12 && room.summary.Contains("6∶6"),
+                "recover missed round from native score before resuming");
+            Utilities.Scores=[];
+            room.Emit(new EventRoundEnd{Winner=(int)host.Team});
+            rules.TotalRoundsPlayed=13;
+            room.Quick("restart");
+            rules.TotalRoundsPlayed=0;
+            room.Emit(new EventRoundPrestart());
+            room.Emit(new EventRoundStart());
+            room.Emit(new EventRoundFreezeEnd());
+            room.RunFor(3);
+            Test(room.phase==PlayState.Live && room.challenge.Rounds==0 && room.challenge.Wins==0 &&
+                host.Team==HumanTeam(seed) && foes.All(c=>c.Team==EnemyTeam(seed)) &&
+                Server.Commands.Count(c=>c=="mp_restartgame 1")==2,"restart resets score and starting sides");
+        }
+        // The fake engine only emits events. Rotation, scoring, corrections,
+        // roster changes and the F8 acknowledgements all run in the plugin.
+        static void PlayMatch(Plan seed,bool draw)
+        {
+            int side=seed.Side, target=draw ? 24 : 13;
+            int Starts()=>Server.Commands.Count(c=>c.StartsWith("mp_restartgame "));
+            string Tag(int i)=>"MR12 side "+side+" target "+target+" round "+i+": ";
+            SessionKey=RoomActions.Seed(new string('c',64),seed.Code,true);
+            ConVar<int>.Find("game_mode").Value=1;
+            Server.MapName=Plan.Maps[seed.Arena];
+            Server.Commands.Clear();
+            Server.CurrentTime=0;
+            Server.MaxPlayers=10;
+            Utilities.Proxy=new();
+            var rules=Utilities.Proxy.GameRules;
+            var host=Player(0,CsTeam.None);
+            Utilities.People=[host];
+            var r=new Room();
+            r.Load(false);
+            try
+            {
+                r.Drive(6);
+                Test(host.Team==HumanTeam(seed) && r.lastQuota==3 && Starts()==1 && r.rotate,Tag(1)+"solo 1v3");
+                var bots=Enumerable.Range(1,3).Select(i=>Player(i,EnemyTeam(seed),true)).ToList();
+                Utilities.People.AddRange(bots);
+                int id=0,wins=0;
+                var plan=seed;
+                for (int i=1;i<=target;i++)
+                {
+                    var current=i<=12 ? seed : seed with {Side=1-side};
+                    var ours=HumanTeam(current);
+                    var theirs=EnemyTeam(current);
+                    if(i==13)
+                    {
+                        // Native team switch. Simulate an extra long halftime
+                        // before the next round supplies its prestart event.
+                        host.Team=ours;
+                        foreach(var b in bots) b.Team=theirs;
+                        r.Drive(20);
+                    }
+                    rules.RoundEndWinnerTeam=0;
+                    rules.FreezePeriod=true;
+                    r.Emit(new EventRoundPrestart());
+                    Test(host.Team==ours && bots.All(b=>b.Team==theirs),Tag(i)+"prestart respects current half");
+                    foreach(var c in Utilities.People) c.PawnIsAlive=true;
+                    r.Emit(new EventRoundStart());
+                    // Second freeze may start before any bots reconnect. The
+                    // startup watchdog may replenish, never wipe the score.
+                    if(i==2) Utilities.People.RemoveAll(c=>c.IsBot);
+                    r.Drive(30);
+                    if(i==2) Utilities.People.AddRange(bots);
+                    Test(Starts()==1 && r.phase==PlayState.Freeze,Tag(i)+"freeze without restart");
+                    rules.FreezePeriod=false;
+                    r.Emit(new EventRoundFreezeEnd());
+                    r.Drive(4);
+                    var view=r.View();
+                    Test(r.phase==PlayState.Live && host.Team==ours && bots.All(b=>b.Team==theirs),
+                        Tag(i)+"1v3 stable");
+                    Test(view.Length>=12 && view[11]==current.Side.ToString() && view[6]==plan.Code &&
+                        view[9+current.Side]=="0" && view[10-current.Side]=="3",Tag(i)+"F8 current team + saved plan");
+                    if(i==2)
+                    {
+                        // A stale 4.1 panel can still send "next" during classic play.
+                        r.SendFrame($"{++id}|next|{plan.Code}|1");
+                        r.Drive(1);
+                        Test(r.phase==PlayState.Live && r.challenge.Rounds==1 && Starts()==1,
+                            Tag(i)+"stale next button cannot erase a competitive round");
+                    }
+                    if(i==13)
+                    {
+                        plan=plan with {Skill=3};
+                        var tune=r.RequestFrame(++id,"tune",plan);
+                        string theirName=current.Side==0 ? "T" : "CT";
+                        Test(tune[6]==plan.Code && Server.Commands.Contains("bot_difficulty 3") &&
+                            Server.Commands.Last(c=>c.StartsWith("bot_join_team "))=="bot_join_team "+theirName,
+                            Tag(i)+"tune after switching teams");
+                        string ally=current.Side==0 ? "ct" : "t";
+                        r.RequestFrame(++id,ally+"add",plan);
+                        Test(r.lastFriendly==1 && r.lastQuota==4,Tag(i)+"ally command targets new side");
+                        var friend=Player(4,ours,true);
+                        var late=Player(5,CsTeam.None);
+                        Utilities.People.AddRange([friend,late]);
+                        r.Drive(4);
+                        Test(friend.Team==ours && late.Team==ours,Tag(i)+"late teammate and allied bot");
+                        r.RequestFrame(++id,"clear",plan);
+                        Utilities.People.Remove(friend);
+                        Utilities.People.Remove(late);
+                        Test(r.lastFriendly==0 && r.lastQuota==3 && Starts()==1,Tag(i)+"F8 preserves score");
+                    }
+                    bool won=draw ? i%2==0 : side==1;
+                    if(won) wins++;
+                    int winner=(int)(won?ours:theirs);
+                    rules.RoundEndWinnerTeam=winner;
+                    // Test both orders between engine bookkeeping and callbacks.
+                    if(side==1) rules.TotalRoundsPlayed=i;
+                    r.Emit(new EventRoundEnd{Winner=winner});
+                    r.Emit(new EventRoundEnd{Winner=winner});
+                    rules.TotalRoundsPlayed=i;
+                    Test(r.phase==PlayState.Ended && r.challenge.Rounds==i && r.challenge.Wins==wins,
+                        Tag(i)+"single result using correct team");
+                    r.Drive(4);
+                    if(i<target)
+                    {
+                        bool continuing=r.changing==null && !Server.Commands.Any(c=>c.StartsWith("changelevel "));
+                        Test(continuing && Starts()==1,Tag(i)+"no early rotation or restart");
+                        if(!continuing) break;
+                    }
+                    else Test(r.changing?.Arena==1 && Server.Commands.Count(c=>c=="changelevel de_mirage")==1,
+                        Tag(i)+"exactly one rotation after final result");
+                }
+            }
+            finally
+            {
+                r.Unload(false);
+                Server.MaxPlayers=20;
+            }
+        }
+        static void ConsoleCases()
+        {
+            int first=checks;
+            var p=new Plan(Challenge.Normal,0,0,4,2,0,1);
+            SessionKey=RoomActions.Seed(new string('c',64),p.Code,false);
+            ConVar<int>.Find("game_mode").Value=1;
+            Server.MapName=Plan.Maps[p.Arena];
+            Server.Commands.Clear(); Server.CurrentTime=0;
+            Server.MaxPlayers=10;
+            var host=Player(0,HumanTeam(p));
+            Utilities.People=[host];
+            Utilities.Proxy=new();
+            var room=new Room();
+            room.Load(false);
+            try
+            {
+                // A listener may already be registered before the seed has
+                // started. The stock command must remain available here.
+                Test(room.Dispatch(host,"bot_add_ct",out _)==HookResult.Continue && !room.started,
+                    "no command interception before room startup");
+                room.Drive(6);
+                for(int i=1;i<=4;i++) Utilities.People.Add(Player(i,EnemyTeam(p),true));
+                void StartRound()
+                {
+                    room.Emit(new EventRoundPrestart());
+                    room.Emit(new EventRoundStart());
+                    room.Emit(new EventRoundFreezeEnd());
+                    room.Drive(2);
+                }
+                StartRound();
+                for(int i=1;i<=2;i++)
+                {
+                    room.Emit(new EventRoundEnd{Winner=(int)EnemyTeam(p)});
+                    Utilities.Proxy.GameRules.TotalRoundsPlayed=i;
+                    StartRound();
+                }
+                Test(room.View()[8].Contains("0∶2") && room.phase==PlayState.Live,"solo CT round 3");
+                var status=room.Dispatch(host,"bot_add_ct",out var answer);
+                // Both stock bot_add_ct and quota 5 may result in one extra CT.
+                // Keep it on the roster through several quota/team corrections.
+                var ally=Player(5,CsTeam.CounterTerrorist,true);
+                Utilities.People.Add(ally);
+                room.Drive(16);
+                string quota=Server.Commands.Last(c=>c.StartsWith("bot_quota "));
+                var frame=room.View();
+                Test(frame[9]=="1" && frame[10]=="4" && ally.Team==CsTeam.CounterTerrorist && quota=="bot_quota 5",
+                    $"bot_add_ct must persist 1 CT + 4 T, got CT {frame[9]} T {frame[10]} and {quota}");
+                Test(status is HookResult.Handled or HookResult.Stop && answer!="","one console add acknowledged");
+                int sequence=0, next=6;
+                void CheckRoster(int ct,int t,string context)
+                {
+                    room.Drive(12);
+                    var state=room.View();
+                    Test(state[9]==ct.ToString() && state[10]==t.ToString() &&
+                         room.lastQuota==ct+t && room.lastFriendly==(host.Team==CsTeam.CounterTerrorist?ct:t) &&
+                         Server.Commands.Last(c=>c.StartsWith("bot_quota "))=="bot_quota "+(ct+t),context);
+                }
+                CCSPlayerController Join(CsTeam team)
+                {
+                    var bot=Player(next++,team,true);
+                    Utilities.People.Add(bot);
+                    return bot;
+                }
+                void Drop(CCSPlayerController bot)
+                {
+                    room.Emit(new EventPlayerDisconnect{Userid=bot});
+                    Utilities.People.Remove(bot);
+                }
+                void Add(CCSPlayerController? caller,string name)
+                {
+                    int first=Server.Commands.Count;
+                    int target=room.lastQuota;
+                    var result=room.Dispatch(caller,name,out var reply);
+                    Test(result is HookResult.Handled or HookResult.Stop && reply.Length>0,"single command handled: "+name);
+                    var sent=Server.Commands.Skip(first).ToArray();
+                    if(target==9)
+                    {
+                        Test(reply.Contains("满") && sent.Length==0,"full room acknowledges without spawning: "+name);
+                        return;
+                    }
+                    string spawn=name=="bot_add_ct" ? "bot_add ct" : "bot_add t";
+                    Test(sent.Where(s=>s.StartsWith("bot_add")).SequenceEqual(new[]{spawn}) &&
+                        sent.Last()=="bot_quota "+(target+1),"one targeted spawn before final quota: "+name);
+                }
+                // Starting from 1v4, the first CT above followed by three CT
+                // and one T must fill 5v5, even before all joins are observed.
+                for(int i=0;i<3;i++) Add(host,"bot_add_ct");
+                Add(host,"bot_add_t");
+                room.Drive(8);
+                Test(room.lastQuota==9 && room.lastFriendly==4,"pending 5v5 with four allied bots");
+                Add(host,"bot_add_ct");
+                var extras=new[]{Join(HumanTeam(p)),Join(HumanTeam(p)),Join(HumanTeam(p)),Join(EnemyTeam(p))};
+                CheckRoster(4,5,"1v4 to 5v5 via four bot_add_ct and one bot_add_t");
+                Add(host,"bot_add_t");
+                Test(Server.Commands.Where(c=>c.StartsWith("bot_add")).SequenceEqual(
+                    new[]{"bot_add ct","bot_add ct","bot_add ct","bot_add ct","bot_add t"}) &&
+                    room.View()[8].Contains("0∶2"),"no recursive add, extra spawn or score reset while waiting for joins");
+                foreach(var c in extras)
+                {
+                    room.RequestFrame(++sequence,c.Team==HumanTeam(p)?"ctsub":"tsub",p);
+                    Drop(c);
+                }
+                CheckRoster(1,4,"remove extra four bots while retaining the first CT");
+                int before=Server.Commands.Count;
+                foreach(var other in new[]{
+                    Player(7,HumanTeam(p)),
+                    new CCSPlayerController{Slot=0,UserId=25,IsBot=true},
+                    new CCSPlayerController{Slot=0,UserId=26,IsHLTV=true},
+                    new CCSPlayerController{Slot=0,UserId=27,IsValid=false}})
+                    Test(room.Dispatch(other,"bot_add_ct",out _)==HookResult.Continue,"do not grant roster access to a non-host");
+                foreach(var command in new[]{"bot_add_ct expert","bot_add_t easy","bot_add","bot_kick"})
+                    Test(room.Dispatch(host,command,out _)==HookResult.Continue,"keep unhandled command: "+command);
+                Test(Server.Commands.Count==before && room.lastQuota==5,"ignored commands cannot alter roster");
+
+                // Both the host and a server console can issue another add
+                // before the first bot has connected. Never double count them.
+                Add(null,"bot_add_ct");
+                Add(host,"bot_add_ct");
+                Test(room.lastFriendly==3 && room.lastQuota==7,"queued friendly additions are cumulative");
+                var a=Join(HumanTeam(p)); var b=Join(HumanTeam(p));
+                CheckRoster(3,4,"three allied bots after two rapid additions");
+                room.RequestFrame(++sequence,"ctsub",p); Drop(b);
+                room.RequestFrame(++sequence,"ctsub",p); Drop(a);
+                CheckRoster(1,4,"F8 removes exactly two console additions");
+                int adds=Server.Commands.Count(c=>c.StartsWith("bot_add"));
+                room.RequestFrame(++sequence,"ctadd",p);
+                var wrong=Join(EnemyTeam(p));
+                wrong.PawnIsAlive=false;
+                CheckRoster(2,4,"F8 repairs a new bot placed on the enemy side");
+                Test(Server.Commands.Where(c=>c.StartsWith("bot_add")).Skip(adds).SequenceEqual(new[]{"bot_add ct"}),
+                    "one F8 request sends one CT spawn even after team correction");
+                Test(wrong.Team==HumanTeam(p) && wrong.PawnIsAlive,"misplaced new ally enters on our team");
+                Add(host,"bot_add_t");
+                var extra=Join(EnemyTeam(p));
+                CheckRoster(2,5,"opponent command leaves our team unchanged");
+                p=p with{Skill=3};
+                room.RequestFrame(++sequence,"tune",p);
+                CheckRoster(2,5,"difficulty preserves both console counts");
+                room.RequestFrame(++sequence,"tsub",p); Drop(extra);
+                p=p with{Count=3};
+                room.RequestFrame(++sequence,"tune",p);
+                Drop(Utilities.People.First(c=>c.IsBot && c.Team==EnemyTeam(p)));
+                CheckRoster(2,3,"only enemy count changed by tune");
+                Test(room.View()[8].Contains("0∶2"),"all edits keep round 3 score");
+
+                for(int i=3;i<=12;i++)
+                {
+                    room.Emit(new EventRoundEnd{Winner=(int)(i%2==0?HumanTeam(p):EnemyTeam(p))});
+                    Utilities.Proxy.GameRules.TotalRoundsPlayed=i;
+                    if(i==12)
+                        foreach(var c in Utilities.People)
+                            c.Team=c.Team==HumanTeam(p) ? EnemyTeam(p) : HumanTeam(p);
+                    StartRound();
+                    Test(ally.Team==host.Team && wrong.Team==host.Team && host.Team==(i==12?EnemyTeam(p):HumanTeam(p)),
+                        $"retained console and F8 teammates after round {i}");
+                }
+                CheckRoster(3,2,"teammates swap sides with host");
+                Add(host,"bot_add_t"); Join(EnemyTeam(p));
+                Add(null,"bot_add_ct"); Join(HumanTeam(p));
+                CheckRoster(4,3,"second-half console commands use current side");
+                room.RequestFrame(++sequence,"tadd",p); Join(EnemyTeam(p));
+                room.RequestFrame(++sequence,"ctadd",p); Join(HumanTeam(p));
+                CheckRoster(5,4,"full competitive room has four allies and five opponents");
+                Add(host,"bot_add_t");
+                Add(null,"bot_add_ct");
+                CheckRoster(5,4,"full room rejects additions without losing either team");
+                Test(room.challenge.Rounds==12 && room.challenge.Wins==5 &&
+                    Server.Commands.Count(c=>c.StartsWith("mp_restartgame "))==1,"console and F8 changes never reset the match");
+                room.RequestFrame(++sequence,"clear",p);
+                Test(room.lastFriendly==0 && room.lastQuota==3,"clear discards both console and F8 overrides");
+                for(int mode=1;mode<=4;mode++)
+                {
+                    room.GameApply(p with{Mode=mode},"start");
+                    Test(room.Dispatch(host,"bot_add_ct",out _)==HookResult.Continue &&
+                        room.Dispatch(null,"bot_add_t",out _)==HookResult.Continue && room.lastFriendly==0,
+                        $"challenge {mode} does not receive classic edits");
+                }
+                room.EndMap!();
+                Test(room.Dispatch(null,"bot_add_t",out _)==HookResult.Continue,"no interception on map end");
+            }
+            finally { room.Unload(false); Server.MaxPlayers=20; }
+            Console.WriteLine($"Console cases: {checks-first} checks");
+        }
         static void ScoutCases()
         {
             int first=checks;
             var s=new Plan(0,0,0,1,2,0,1);
+            ConVar<int>.Find("game_mode").Value=1;
             var g=ConVar<float>.Find("sv_gravity");
             g.Value=754.5f;
             Test(ConVar<float>.Find("sv_gravity").Value==754.5f, "look up same named gravity");
@@ -357,7 +829,7 @@ namespace HideoutRoom
                 Test(bot.Has("weapon_ssg08"),"scout gun restored for a late spawn");
                 r.RequestFrame(4,"scoutsoff",s);
                 Test(g.Value==754.5f && Server.Commands.Last(x=>x.StartsWith("mp_give_player_c4 "))=="mp_give_player_c4 1"
-                    && Server.Commands.Last(x=>x.StartsWith("mp_buytime "))=="mp_buytime 45","restore nondefault gravity and rules");
+                    && Server.Commands.Last(x=>x.StartsWith("mp_buytime "))=="mp_buytime 20","restore nondefault gravity and competitive buying");
                 r.RequestFrame(5,"scoutson",s);
                 var next=s with{Arena=1,Mode=Challenge.Duo};
                 r.RequestFrame(6,"map",next);
@@ -384,7 +856,7 @@ namespace HideoutRoom
             Console.WriteLine($"Scouts cases: {checks-first} checks");
         }
         static CCSPlayerController Player(int id,CsTeam team,bool bot=false) =>
-            new(){UserId=id,Team=team,IsBot=bot,PawnIsAlive=team is CsTeam.Terrorist or CsTeam.CounterTerrorist};
+            new(){Slot=id,UserId=id,Team=team,IsBot=bot,PawnIsAlive=team is CsTeam.Terrorist or CsTeam.CounterTerrorist};
         public static int Main()
         {
             // Only the simulator's own Windows command line is read. Block
@@ -392,7 +864,12 @@ namespace HideoutRoom
             NativeLibrary.SetDllImportResolver(typeof(Room).Assembly,(lib,_,_) =>
                 lib=="kernel32.dll" ? IntPtr.Zero : throw new DllNotFoundException("Test-only: external API denied."));
             BridgeCases();
+            CompetitiveCases();
+            ConsoleCases();
             ScoutCases();
+            AdverseRoster();
+            ContinuityProbe();
+            RosterExtra();
             var p=new Plan(0,0,0,4,1,0,2);
             var host=Player(0,CsTeam.None);
             var room=Start(p,host);
@@ -401,7 +878,8 @@ namespace HideoutRoom
             Test(Server.Commands.Any(x=>x=="bot_join_after_player 0"),"bots blocked on first player");
             Test(Server.Commands.Any(x=>x=="mp_warmup_pausetimer 0"),"warmup pause not cleared");
             Test(Server.Commands.Count(x=>x=="bot_quota 4")>=2,"no bot reconciliation after lost quota");
-            Test(Server.Commands.Contains("bot_add_t"),"missing opponent fallback");
+            Test(Server.Commands.Contains("bot_add t") && !Server.Commands.Any(c=>c is "bot_add_t" or "bot_add_ct"),
+                "missing opponent fallback cannot invoke roster listener");
             Test(!room.summary.Contains("等待开局"),"no signal when start stalls");
             for(int i=1;i<=4;i++) Utilities.People.Add(Player(i,CsTeam.Terrorist,true));
             room.RunFor(10);
@@ -546,6 +1024,11 @@ namespace HideoutRoom
                 for(int m=1;m<=4;m++)
                 {
                     room=Start(mode with {Mode=m},Player(0,our));
+                    var rounds=Server.Commands.LastOrDefault(c=>c.StartsWith("mp_maxrounds "));
+                    Test(rounds!=null && int.TryParse(rounds.Split(' ')[1],out int cap) && cap>=10 &&
+                         Server.Commands.Contains("mp_halftime 0") && Server.Commands.Contains("mp_freezetime 4") &&
+                         Server.Commands.Contains(m==Challenge.Infection ? "mp_ignore_round_win_conditions 1" :
+                            "mp_ignore_round_win_conditions 0"),"multi-round challenge rules "+m);
                     Test(room.Quick(own+"add").Contains("仅能调整敌方") && room.lastFriendly==0,
                         "challenge modes disallow allied bots");
                     room.Quick(enemy+"add");

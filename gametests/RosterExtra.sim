@@ -1,0 +1,74 @@
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Utils;
+namespace HideoutRoom;
+public sealed partial class Room
+{
+    static void RosterExtra()
+    {
+        int original = Server.MaxPlayers, first=checks, red=failures;
+        foreach (int side in new[]{0,1})
+        {
+            Server.MaxPlayers=10;
+            var p=new Plan(Challenge.Normal,0,side,5,2,0,2);
+            var ours=HumanTeam(p); var theirs=EnemyTeam(p);
+            string add=side==0?"ctadd":"tadd";
+            var host=Player(0,ours);
+            var r=Start(p,host);
+            for(int i=1;i<=5;i++) Utilities.People.Add(Player(i,theirs,true));
+            for(int i=6;i<=9;i++){r.Quick(add);Utilities.People.Add(Player(i,ours,true));}
+            r.RunFor(5);
+            var old=Utilities.People.Last();
+            r.Emit(new EventPlayerDisconnect{Userid=old});Utilities.People.Remove(old);
+            Utilities.People.Add(Player(9,ours));
+            r.GameApply(p with { Count=4 },"tune");
+            Test(r.lastFriendly==3 && r.lastQuota==7,"preset enemy decrease preserves displaced ally count");
+
+            r=Start(p,host);
+            Utilities.Proxy.GameRules.FreezePeriod=true;
+            for(int i=1;i<=5;i++) Utilities.People.Add(Player(i,theirs,true));
+            r.Emit(new EventRoundStart());
+            r.RunFor(1);
+            var displaced=Utilities.People[1];
+            r.Emit(new EventPlayerDisconnect{Userid=displaced}); Utilities.People.Remove(displaced);
+            var replacement=Player(8,theirs,true);
+            Utilities.People.Add(replacement);
+            r.Quick(add);
+            var fresh=Player(1,theirs,true);
+            Utilities.People.Add(fresh);
+            r.RunFor(2);
+            Test(r.phase==PlayState.Freeze && fresh.Team==ours && replacement.Team==theirs,
+                 "low-ID ally during freeze with new enemy on same tick");
+            var displacedAgain=Utilities.People[1];
+            r.Emit(new EventPlayerDisconnect{Userid=displacedAgain}); Utilities.People.Remove(displacedAgain);
+            var replacementAgain=Player(9,theirs,true);
+            Utilities.People.Add(replacementAgain);
+            r.Quick(add);
+            var freshAgain=Player(2,theirs,true);
+            Utilities.People.Add(freshAgain);
+            r.RunFor(2);
+            Test(freshAgain.Team==ours && replacementAgain.Team==theirs && fresh.Team==ours,
+                 "second low-ID ally with another replacement on the same tick");
+
+            r=Start(p,host);
+            for(int i=1;i<=9;i++) Utilities.People.Add(Player(i,CsTeam.Spectator));
+            Server.Commands.Clear();
+            r.RunFor(18);
+            Test(r.lastQuota==0 && !Server.Commands.Any(s=>s.StartsWith("bot_add ") || s.StartsWith("mp_restartgame ")),
+                 "no opponent spawn or restart requests while spectator seats fill room");
+            var spectator=Utilities.People.Last();
+            Utilities.People.Remove(spectator);
+            r.RunFor(3);
+            Test(r.lastQuota==1,"vacated spectator slot immediately becomes available");
+            var enemy=Player(9,theirs,true);
+            Utilities.People.Add(enemy);
+            r.RunFor(3);
+            Test(r.phase==PlayState.Live && enemy.Team==theirs,"recovery after spectator leaves");
+            Utilities.People.RemoveAll(c=>c.Team==CsTeam.Spectator);
+            r.RunFor(3);
+            Test(r.lastQuota==5 && r.lastFriendly==0,"remaining spectators leave and plan room returns");
+        }
+        Server.MaxPlayers=original;
+        Console.WriteLine($"RosterExtra: {checks-first} checks, {failures-red} failures");
+    }
+}
