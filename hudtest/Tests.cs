@@ -62,8 +62,22 @@ class Tests
             var conflict=new Hud(second,delegate {},delegate {});
             Check(!conflict.Registered || (h.Shortcut=="F8" && conflict.Shortcut=="Ctrl+F8"),"second window selects a free fallback or manual mode");
             conflict.Dispose(); second.Close();
-            h.Update("经典人机 · 炙热沙城 II", "已增加 1 名 T 人机。\n难度用于后续生成的人机。",true,4,3,1,3,true);
+            h.Update("经典人机 · 炙热沙城 II", "竞技 · 我方 CT · 0∶2 · 第 3 回合\n难度用于后续生成的人机。",true,4,2,0,2,true);
+            h.QuickState(0,4,true,true);
+            h.QuickRules(-1,0);
+            Check(button("ctadd").Foreground==card.Resources["accent"] && !button("ctsub").IsEnabled &&
+                button("ctadd").IsEnabled,"Highlight the human side plus when solo");
+            Save(card,"solo-hud");
+            h.Update("经典人机 · 炙热沙城 II", "竞技 · 我方 CT · 0∶1 · 第 2 回合\n难度用于后续生成的人机。",true,4,3,1,3,true);
             h.QuickState(2,4,true,true);
+            h.QuickRules(-1,0);
+            Check(text("QuickHint").Contains("我方 CT") && button("ctadd").ToolTip.ToString().Contains("我方"),
+                "Mark CT ally button for an active match");
+            Check(!button("Next").IsEnabled && button("restart").Content.ToString()=="重开比赛",
+                "classic cannot skip a round and labels full match reset");
+            Press(button("Next"));
+            Check(action=="" && button("Next").Visibility==Visibility.Collapsed && ((Border)card.FindName("Format")).Visibility==Visibility.Visible,
+                "MR12 badge replaces dangerous next action");
             Save(card,"team");
             Check(card.ActualHeight<560,"720p panel height");
             var fit=typeof(Hud).GetMethod("Fit",BindingFlags.NonPublic|BindingFlags.Instance);
@@ -79,16 +93,27 @@ class Tests
             Check(text("CtCount")=="2" && text("TCount")=="4","actual team totals");
             foreach(var command in commands)
             {
+                action="";
+                if(command=="restart")
+                {
+                    Press(button(command));
+                    Check(action=="" && button(command).Content.ToString().Contains("清空比分"),"Reset requires a second click");
+                }
                 Press(button(command));
                 Check(button(command).IsEnabled && action==command,"live "+command);
             }
-            Check(text("Status").Contains("增加 1 名") && button("ctadd").ToolTip.ToString().Contains("回执"),"room receipt hint");
+            Check(text("Status").Contains("0∶1") && button("ctadd").ToolTip.ToString().Contains("回执"),"room receipt hint");
             h.QuickState(0,12,true,true);
             Check(!button("ctsub").IsEnabled && button("tsub").IsEnabled && text("TCount")=="12","CT empty and two digit T count");
+            h.QuickRules(-1,1);
+            Check(text("QuickHint").Contains("我方 T") && button("tadd").ToolTip.ToString().Contains("我方") &&
+                button("ctadd").ToolTip.ToString().Contains("敌方") && button("ctadd").Foreground!=card.Resources["accent"] &&
+                button("tadd").Foreground==card.Resources["accent"],"Halftime moves team indicators to T");
             h.QuickState(1,0,true,true);
             Check(button("ctsub").IsEnabled && !button("tsub").IsEnabled,"T empty");
             h.QuickRules(0);
             Check(!button("ctadd").IsEnabled && button("tadd").IsEnabled,"Challenge protects CT humans");
+            Check(text("QuickHint").Contains("我方 CT"),"Show current CT side when our team is locked");
             h.QuickRules(1);
             Check(button("ctadd").IsEnabled && !button("tadd").IsEnabled,"Challenge protects T humans");
             h.QuickRules(-1);
@@ -96,12 +121,19 @@ class Tests
             Check(!button("ctsub").IsEnabled && !button("ctadd").IsEnabled && !button("tsub").IsEnabled && !button("tadd").IsEnabled &&
                 button("restart").IsEnabled && button("clear").IsEnabled,"mode locks team buttons only");
             h.QuickState(2,4,true,false);
+            action="";Press(button("Apply"));
+            Check(!button("Apply").IsEnabled && action=="","busy blocks repeated adjustments");
+            h.Update("切换地图中","正在等待私房连接。",false,4,3,1,3,true,false);
+            Press(button("Apply"));Press(button("Invite"));
+            Check(action=="" && !button("Apply").IsEnabled && !button("Invite").IsEnabled &&
+                !button("Apply").Content.ToString().Contains("复制"),"map load offers no stale copy or send action");
             foreach(var command in commands)
             {
                 action="";Press(button(command));
                 Check(!button(command).IsEnabled && action=="","busy blocks "+command);
             }
             h.QuickState(2,4,true,true);
+            h.Update("双人突围", "突围 1/10",true,4,3,1,3,true,false);
             Check(button("Apply").IsEnabled && button("Next").IsEnabled,"live actions enabled");
             var plus=Field<Button[]>(h,"up");
             var minus=Field<Button[]>(h,"down");
