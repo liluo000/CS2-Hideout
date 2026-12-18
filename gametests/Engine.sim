@@ -1,0 +1,561 @@
+// This file is purposely outside the SDK's *.cs glob. Use RunSimulation.ps1.
+// Bridge, Channel, Actions and Game are compiled verbatim. Fake player handles,
+// session data, timers and transport keep tests independent of CS2 and Steam.
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Cvars;
+using CounterStrikeSharp.API.Modules.Utils;
+using HideoutShared;
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+namespace System.IO.Pipes
+{
+    // Disable external IPC. The test exercises the real message parser directly.
+    public sealed class NamedPipeServerStream : IDisposable
+    {
+        public NamedPipeServerStream(string name, PipeDirection direction, int max, PipeTransmissionMode mode,
+            PipeOptions flags, int inputSize, int outputSize) {}
+        public Task WaitForConnectionAsync(CancellationToken token) => Task.Delay(Timeout.Infinite,token);
+        public Task<int> ReadAsync(Memory<byte> dst,CancellationToken ct) => throw new NotSupportedException();
+        public Task WriteAsync(ReadOnlyMemory<byte> src,CancellationToken ct) => throw new NotSupportedException();
+        public void Dispose(){}
+    }
+}
+namespace CounterStrikeSharp.API.Modules.Timers
+{
+    public enum TimerFlags { REPEAT }
+}
+
+namespace CounterStrikeSharp.API.Modules.Utils
+{
+    public enum CsTeam { None, Spectator, Terrorist, CounterTerrorist }
+}
+namespace CounterStrikeSharp.API.Modules.Entities.Constants
+{
+    public enum RoundEndReason { CTsWin, TerroristsWin }
+}
+namespace CounterStrikeSharp.API.Modules.Cvars
+{
+    public sealed class ConVar<T>
+    {
+        private static readonly Dictionary<string,ConVar<T>> values=new(StringComparer.OrdinalIgnoreCase);
+        public static ConVar<T> Find(string name)
+        {
+            if(!values.TryGetValue(name,out var setting)) values[name]=setting=new();
+            return setting;
+        }
+        public T Value { get; set; } = default!;
+    }
+}
+namespace CounterStrikeSharp.API.Core
+{
+    public enum HookResult { Continue }
+    public enum HookMode { Pre, Post }
+    public class EventRoundPrestart {}
+    public class EventRoundStart {}
+    public class EventRoundFreezeEnd {}
+    public class EventRoundEnd { public int Winner; }
+    public class EventPlayerSpawn { public CCSPlayerController? Userid; }
+    public class EventPlayerDeath : EventPlayerSpawn { public CCSPlayerController? Attacker; }
+    public class EventPlayerDisconnect : EventPlayerSpawn {}
+    public static class Listeners
+    {
+        public delegate void OnMapStart(string name);
+        public delegate void OnMapEnd();
+    }
+    public class BasePlugin
+    {
+        public virtual string ModuleName=>"Simulation";
+        public virtual string ModuleVersion=>"";
+        public virtual string ModuleAuthor=>"";
+        public virtual void Load(bool hotReload){}
+        public virtual void Unload(bool hotReload){}
+        protected string ModuleDirectory=>"virtual";
+        protected static string SessionKey="";
+        protected class FileInfo(string path)
+        {
+            public long Length => File.Exists(path) ? SessionKey.Length : 0;
+        }
+        protected static class File
+        {
+            public static bool Exists(string path)=>path == Path.Combine("virtual",".session") && SessionKey!="";
+            public static string ReadAllText(string path)=>Exists(path) ? SessionKey : throw new FileNotFoundException();
+        }
+        protected Action? TimerCallback;
+        protected void AddTimer(float seconds,Action callback,Modules.Timers.TimerFlags flags)
+        {
+            if(seconds!=.5f || flags!=Modules.Timers.TimerFlags.REPEAT) throw new Exception("Unexpected timer");
+            TimerCallback=callback;
+        }
+        protected Listeners.OnMapStart? NewMap;
+        protected Listeners.OnMapEnd? EndMap;
+        protected void RegisterListener<T>(T action) where T:Delegate
+        {
+            if (action is Listeners.OnMapStart start) NewMap=start;
+            if (action is Listeners.OnMapEnd end) EndMap=end;
+        }
+        readonly Dictionary<Type,Action<object>> actions = [];
+        protected void RegisterEventHandler<T>(Func<T,object,HookResult> handler,HookMode mode=HookMode.Post) =>
+            actions[typeof(T)] = e => handler((T)e,new());
+        public void Emit<T>(T ev) where T:class => actions[typeof(T)](ev);
+        protected void AddCommand(string name,string hint,Action<CCSPlayerController?,object> handler){}
+    }
+    public class CCSGameRulesProxy
+    {
+        public bool IsValid=true;
+        public CCSGameRules GameRules=new();
+    }
+    public class CCSGameRules
+    {
+        public bool FreezePeriod, WarmupPeriod, MatchWaitingForResume, GameRestart;
+        public int RoundEndWinnerTeam;
+        public void TerminateRound(float delay,object why){}
+    }
+    public class CCSPlayerController
+    {
+        public bool IsValid=true, IsHLTV, IsBot, PawnIsAlive;
+        public int? UserId;
+        public CsTeam Team;
+        public CCSPlayerController PlayerPawn=>this;
+        public CCSPlayerController? Value=>this;
+        public CCSPlayerController? WeaponServices=>this;
+        public List<CCSPlayerController> MyWeapons=[];
+        public string DesignerName="";
+        public CCSPlayerController? InGameMoneyServices=>this;
+        public int Health=100, MaxHealth=100, Account=2500, ArmorValue;
+        public void Respawn()=>PawnIsAlive=true;
+        public void SwitchTeam(CsTeam side)=>Team=side;
+        public void ChangeTeam(CsTeam side)=>Team=side;
+        public void PrintToChat(string msg){}
+        public void GiveNamedItem(string name)=>MyWeapons.Add(new(){DesignerName=name});
+        public void RemoveWeapons()=>MyWeapons.Clear();
+        public bool Has(string name)=>MyWeapons.Any(w=>w.DesignerName==name);
+    }
+}
+namespace CounterStrikeSharp.API
+{
+    public static class Utilities
+    {
+        public static List<CCSPlayerController> People=[];
+        public static CCSGameRulesProxy Proxy=new();
+        public static List<CCSPlayerController> GetPlayers()=>People.ToList();
+        public static IEnumerable<T> FindAllEntitiesByDesignerName<T>(string text) =>
+            new[]{Proxy}.OfType<T>();
+        public static void SetStateChanged(object o,string type,string name){}
+    }
+    public static class Server
+    {
+        public static string MapName="";
+        public static bool IsMapValid(string name)=>HideoutRoom.Plan.Maps.Contains(name);
+        public static float CurrentTime;
+        public static int MaxPlayers=20;
+        public static List<string> Commands=[];
+        public static void PrintToChatAll(string msg){}
+        public static void ExecuteCommand(string command)=>Commands.AddRange(command.Split(';'));
+    }
+}
+namespace HideoutRoom
+{
+    public sealed partial class Room
+    {
+        static int failures, checks;
+        static void Test(bool ok,string message)
+        {
+            checks++;
+            if (!ok) { Console.WriteLine("FAIL "+message); failures++; }
+        }
+        static Room Start(Plan p, CCSPlayerController host)
+        {
+            Server.CurrentTime=0;
+            Server.Commands.Clear();
+            Utilities.People=[host];
+            Utilities.Proxy=new();
+            var room=new Room();
+            room.GameLoad();
+            room.GameMapStart("de_dust2");
+            room.GameApply(p,"start");
+            return room;
+        }
+        void RunFor(int seconds)
+        {
+            for(int i=0;i<seconds*2;i++) { Server.CurrentTime+=.5f; GameTick(); }
+        }
+        void Drive(int pulses)
+        {
+            if(TimerCallback==null) throw new InvalidOperationException("Bridge did not register Pulse.");
+            for (int i=0;i<pulses;i++)
+            {
+                Server.CurrentTime+=.5f;
+                TimerCallback();
+            }
+        }
+        string SendFrame(string message)
+        {
+            var parse=typeof(Channel).GetMethod("Handle",BindingFlags.NonPublic|BindingFlags.Instance)!;
+            return (string)parse.Invoke(channel,new object[]{SessionKey+"|"+message})!;
+        }
+        string[] View()
+        {
+            var frame=SendFrame("poll").Split('|');
+            if (frame.Length<11) throw new InvalidOperationException("Bad room frame: "+string.Join('|',frame));
+            return frame;
+        }
+        string[] RequestFrame(int id,string action,Plan preset)
+        {
+            var before=SendFrame($"{id}|{action}|{preset.Code}|1");
+            Test(before!="DENY" && before!="WAIT","request accepted by channel: "+action);
+            Drive(1);
+            var after=View();
+            Test(after[0]==id.ToString(),"action acknowledged: "+action);
+            return after;
+        }
+        static void BridgeCases()
+        {
+            int first=checks;
+            foreach (int side in new[]{0,1})
+            {
+                var seed=new Plan(0,side,side,4,2,1,3);
+                SessionKey=RoomActions.Seed(new string('b',64),seed.Code,true);
+                Server.MapName=side==0 ? Plan.Maps[seed.Arena] : "";
+                Server.Commands.Clear();
+                Server.CurrentTime=0;
+                Utilities.Proxy=new();
+                var host=Player(0,CsTeam.None);
+                Utilities.People=[];
+                var r=new Room();
+                r.Load(false);
+                try
+                {
+                    Test(r.loaded && r.channel!=null && r.NewMap!=null && r.EndMap!=null,"actual plugin Load");
+                    if(side!=0)
+                    {
+                        r.Drive(4);
+                        Test(r.boot==seed && r.index==-1 && !r.started,"delayed supported map holds seed");
+                        r.NewMap!(Server.MapName=Plan.Maps[seed.Arena]);
+                    }
+                    Test(r.boot==null && r.config==seed && r.rotate,"map consumes seed once");
+                    r.Drive(2);
+                    Test(!r.started && Server.Commands.Count==0,"empty server waits for host");
+                    Utilities.People.Add(host);
+                    r.Drive(3);
+                    Test(!r.started && r.result=="正在自动开局","desktop fallback suppressed during seed startup");
+                    // No desktop request, not even a poll, before automatic setup.
+                    r.Drive(1);
+                    Test(r.started && r.currentGame==seed && host.Team==HumanTeam(seed),
+                        "solo user zero joins seeded side without desktop");
+                    Test(Server.Commands.Contains("bot_quota 4") && Server.Commands.Contains("bot_difficulty 2") &&
+                         Server.Commands.Contains("bot_aim body") && Server.Commands.Contains("bot_nades more"),
+                         "seed settings dispatched to engine");
+                    for(int id=1;id<=4;id++) Utilities.People.Add(Player(id,EnemyTeam(seed),true));
+                    r.Drive(13);
+                    Test(host.PawnIsAlive && r.phase==PlayState.Live,"solo host starts despite missing native events");
+                    int Starts()=>Server.Commands.Count(s=>s=="mp_restartgame 1");
+                    Test(Starts()==1,"one seeded round start");
+                    var late=r.View();
+                    Test(late[0]=="0" && late[2]==seed.Arena.ToString() && late[3]=="1" && late[4]=="4" &&
+                        late[5]=="" && late[6]==seed.Code && late[7]=="1" && late[8]!="",
+                        "late poll sees applied plan, one host and no external identity");
+                    Test(late[9+side]=="0" && late[10-side]=="4","receipt distinguishes CT and T bots");
+                    // Mirror desktop fallback only when no plan or boot is available.
+                    if(late[6]=="" && late[1]!="正在自动开局") r.SendFrame($"1|start|{seed.Code}|1");
+                    for(int poll=0;poll<10;poll++) {r.Drive(1); r.View();}
+                    Test(Starts()==1 && r.ack==0,"late desktop connection does not restart");
+                    string own=side==0 ? "ct":"t", opp=side==0 ? "t":"ct";
+                    var ack=r.RequestFrame(1,own+"add",seed);
+                    Test(ack[1].Contains("CT") && r.lastQuota==5,"add friendly response");
+                    var ally=Player(5,HumanTeam(seed),true);
+                    Utilities.People.Add(ally);
+                    r.Drive(2);
+                    var counts=r.View();
+                    Test(counts[9+side]=="1" && counts[10-side]=="4" && counts[4]=="5","one added ally");
+                    r.RequestFrame(1,own+"add",seed);
+                    Test(r.lastQuota==5 && r.lastFriendly==1,"repeated ID does not apply twice");
+                    r.RequestFrame(2,opp+"add",seed);
+                    var reinforcement=Player(6,EnemyTeam(seed),true);
+                    Utilities.People.Add(reinforcement);
+                    r.Drive(2);
+                    counts=r.View();
+                    Test(counts[9+side]=="1" && counts[10-side]=="5" && counts[4]=="6","one added enemy");
+                    r.RequestFrame(3,"gun25",seed);
+                    Test(r.challenge.Loadout=="awp" && Starts()==1,"gun selection through Bridge");
+                    r.RequestFrame(4,"style1",seed);
+                    Test(Server.Commands.Contains("css_damage_style classic"),"report request through Bridge");
+                    r.RequestFrame(5,opp+"sub",seed);
+                    Utilities.People.Remove(reinforcement);
+                    r.Drive(1);
+                    Test(r.View()[10-side]=="4" && ally.Team==HumanTeam(seed),"remove enemy without moving ally");
+                    r.RequestFrame(6,"clear",seed);
+                    Utilities.People.Remove(ally);
+                    r.Drive(1);
+                    Test(r.View()[9+side]=="0" && r.lastQuota==4 && Starts()==1,"clear without restart");
+                    r.RequestFrame(7,"restart",seed);
+                    Test(Starts()==2 && r.challenge.Loadout=="awp","explicit restart preserves loadout");
+                    var next=seed with {Arena=2,Count=3,Mode=1};
+                    var switching=r.RequestFrame(8,"map",next);
+                    Test(switching[1]=="切换地图中" && r.changing==next &&
+                        Server.Commands.Contains("changelevel "+Plan.Maps[next.Arena]),"map request");
+                    r.EndMap!();
+                    r.Drive(2);
+                    Test(r.ending && r.index==-1 && !r.started && r.currentGame==null,
+                        "stale map cannot resume while loading");
+                    Utilities.People=[Player(0,CsTeam.None)];
+                    r.NewMap!(Server.MapName=Plan.Maps[next.Arena]);
+                    r.Drive(6);
+                    Test(Starts()==3 && r.currentGame==next && r.View()[6]==next.Code && r.challenge.Loadout=="",
+                        "requested map starts new plan without desktop");
+                    var denied=r.RequestFrame(9,own+"add",next);
+                    Test(denied[1].Contains("不支持") && r.lastFriendly==0,"challenge disallows ally request");
+                    r.EndMap!();
+                    r.NewMap!(Server.MapName="workshop/nonpractice");
+                    r.Drive(12);
+                    Test(r.index==-1 && !r.started && r.config==null && Starts()==3,
+                        "workshop map does not start a private bot scenario");
+                }
+                finally { r.Unload(false); }
+                Test(!r.loaded && r.channel==null && r.currentGame==null,"actual plugin unload");
+            }
+            Console.WriteLine($"Bridge cases: {checks-first} checks");
+        }
+        static void ScoutCases()
+        {
+            int first=checks;
+            var s=new Plan(0,0,0,1,2,0,1);
+            var g=ConVar<float>.Find("sv_gravity");
+            g.Value=754.5f;
+            Test(ConVar<float>.Find("sv_gravity").Value==754.5f, "look up same named gravity");
+            SessionKey=RoomActions.Seed(new string('a',64),s.Code,false);
+            Server.MapName=Plan.Maps[s.Arena];
+            Server.Commands.Clear(); Server.CurrentTime=0;
+            var host=Player(0,HumanTeam(s));
+            var bot=Player(1,EnemyTeam(s),true);
+            Utilities.People=[host,bot];
+            Utilities.Proxy=new();
+            var r=new Room();
+            r.Load(false);
+            try
+            {
+                r.Drive(6);
+                var enabled=r.RequestFrame(1,"scoutson",s);
+                Test(g.Value==230 && enabled[1].Contains("SSG"), "scouts sets gravity");
+                Test(Server.Commands.Contains("mp_give_player_c4 0") && Server.Commands.Contains("mp_buytime 0"),
+                    "scouts suppresses C4 and buying");
+                host.GiveNamedItem("weapon_glock"); bot.GiveNamedItem("weapon_ak47");
+                r.Emit(new EventRoundStart()); r.Emit(new EventRoundFreezeEnd());
+                r.Drive(1);
+                Test(host.Has("weapon_ssg08") && !host.Has("weapon_glock") &&
+                     bot.Has("weapon_ssg08") && !bot.Has("weapon_ak47"), "SSG 08 given to both sides");
+                Test(r.View()[8].Contains("跳狙"),"scouts shown on the live panel");
+                int restarts=Server.Commands.Count(x=>x=="mp_restartgame 1");
+                r.RequestFrame(2,"scoutson",s);
+                Test(Server.Commands.Count(x=>x=="mp_restartgame 1")==restarts,
+                     "duplicate activation does not restart or replace original gravity");
+                var denied=r.RequestFrame(3,"gun21",s);
+                Test(denied[1].Contains("关闭") && bot.Has("weapon_ssg08"),"manual gun blocked in scouts");
+                bot.RemoveWeapons();
+                r.Emit(new EventPlayerSpawn{Userid=bot}); r.Drive(2);
+                Test(bot.Has("weapon_ssg08"),"scout gun restored for a late spawn");
+                r.RequestFrame(4,"scoutsoff",s);
+                Test(g.Value==754.5f && Server.Commands.Last(x=>x.StartsWith("mp_give_player_c4 "))=="mp_give_player_c4 1"
+                    && Server.Commands.Last(x=>x.StartsWith("mp_buytime "))=="mp_buytime 45","restore nondefault gravity and rules");
+                r.RequestFrame(5,"scoutson",s);
+                var next=s with{Arena=1,Mode=Challenge.Duo};
+                r.RequestFrame(6,"map",next);
+                r.EndMap!();
+                Test(g.Value==754.5f,"map end restores previous gravity");
+                r.NewMap!(Server.MapName=Plan.Maps[next.Arena]);
+                r.Drive(6);
+                Test(r.RequestFrame(7,"scoutson",next)[1].Contains("不支持") && g.Value==754.5f,
+                     "non-classic bridge rejects scouts");
+                for (int mode=1;mode<=4;mode++)
+                {
+                    r.GameApply(s with{Mode=mode},"start");
+                    Test(r.Scouts(true).Contains("仅限") && g.Value==754.5f, "game directly rejects scouts in mode "+mode);
+                }
+                r.GameApply(s,"start");
+                r.Scouts(true); g.Value=500;
+                r.Scouts(false);
+                Test(g.Value==500, "do not overwrite external gravity change");
+                r.Scouts(true);
+                r.GameApply(s with{Mode=Challenge.Waves},"start");
+                Test(g.Value==500, "starting new plan restores map gravity");
+            }
+            finally { r.Unload(false); }
+            Console.WriteLine($"Scouts cases: {checks-first} checks");
+        }
+        static CCSPlayerController Player(int id,CsTeam team,bool bot=false) =>
+            new(){UserId=id,Team=team,IsBot=bot,PawnIsAlive=team is CsTeam.Terrorist or CsTeam.CounterTerrorist};
+        public static int Main()
+        {
+            // Only the simulator's own Windows command line is read. Block
+            // all other native imports, including both Steam identity APIs.
+            NativeLibrary.SetDllImportResolver(typeof(Room).Assembly,(lib,_,_) =>
+                lib=="kernel32.dll" ? IntPtr.Zero : throw new DllNotFoundException("Test-only: external API denied."));
+            BridgeCases();
+            ScoutCases();
+            var p=new Plan(0,0,0,4,1,0,2);
+            var host=Player(0,CsTeam.None);
+            var room=Start(p,host);
+            room.RunFor(10);
+            Test(host.Team==CsTeam.CounterTerrorist,"solo host 0 still unassigned without round events");
+            Test(Server.Commands.Any(x=>x=="bot_join_after_player 0"),"bots blocked on first player");
+            Test(Server.Commands.Any(x=>x=="mp_warmup_pausetimer 0"),"warmup pause not cleared");
+            Test(Server.Commands.Count(x=>x=="bot_quota 4")>=2,"no bot reconciliation after lost quota");
+            Test(Server.Commands.Contains("bot_add_t"),"missing opponent fallback");
+            Test(!room.summary.Contains("等待开局"),"no signal when start stalls");
+            for(int i=1;i<=4;i++) Utilities.People.Add(Player(i,CsTeam.Terrorist,true));
+            room.RunFor(10);
+            Test(room.phase==PlayState.Live,"round_start was missed despite engine in play");
+            Test(host.PawnIsAlive,"zero-id host must actually spawn after joining");
+            host.PawnIsAlive=false;
+            room.Emit(new EventPlayerDeath{Userid=host});
+            room.RunFor(5);
+            Test(!host.PawnIsAlive,"ordinary death must not trigger the entry retry");
+            room=Start(p,Player(0,CsTeam.CounterTerrorist));
+            Utilities.People.Add(Player(1,CsTeam.Terrorist,true));
+            room.Emit(new EventRoundStart());
+            room.RunFor(12);
+            Test(room.phase==PlayState.Live,"lost round_freeze_end");
+            var friend=Player(10,CsTeam.None);
+            var spectator=Player(11,CsTeam.Spectator);
+            Utilities.People.Add(friend);
+            Utilities.People.Add(spectator);
+            room.RunFor(5);
+            Test(friend.Team==CsTeam.CounterTerrorist,"late friend still unassigned");
+            Test(friend.PawnIsAlive,"late auto-joined teammate did not spawn");
+            Test(spectator.Team==CsTeam.Spectator,"spectator was forced into match");
+            Test(!room.rotateNow,"spurious rotation");
+            Test(!Server.Commands.Any(x=>x.Contains("sv_cheats") || x.StartsWith("bot_loadout")),
+                 "no protected commands");
+            room=Start(p, Player(0,CsTeam.Spectator));
+            Test(Utilities.People[0].Team==CsTeam.CounterTerrorist, "initial solo spectator assigned");
+            Utilities.People.Add(Player(1,CsTeam.Terrorist,true));
+            Utilities.Proxy.GameRules.MatchWaitingForResume=true;
+            Utilities.Proxy.GameRules.WarmupPeriod=true;
+            room.Emit(new EventRoundStart());
+            room.Emit(new EventRoundFreezeEnd());
+            room.RunFor(12);
+            Test(room.phase!=PlayState.Live && Server.Commands.Contains("mp_unpause_match"),"wait for match resume");
+            Utilities.Proxy.GameRules.MatchWaitingForResume=false;
+            Utilities.Proxy.GameRules.WarmupPeriod=false;
+            Utilities.Proxy.GameRules.FreezePeriod=true;
+            room.RunFor(3);
+            Test(room.phase==PlayState.Freeze,"real freeze preserved");
+            Utilities.Proxy.GameRules.FreezePeriod=false;
+            room.RunFor(2);
+            Test(room.phase==PlayState.Live,"resume after warmup and pause");
+            room=Start(p,Player(0,CsTeam.Terrorist));
+            Utilities.People.Add(Player(1,CsTeam.CounterTerrorist,true));
+            room.RunFor(8);
+            Test(room.phase==PlayState.Live && Utilities.People[0].Team==CsTeam.CounterTerrorist &&
+                Utilities.People[1].Team==CsTeam.Terrorist, "recover previous sides if prestart lost");
+            room=Start(p, Player(0,CsTeam.None));
+            room.RunFor(120);
+            Test(Server.Commands.Count(x=>x=="mp_restartgame 1")<=4,"bounded startup retries");
+            for (int m=0;m<=4;m++)
+            {
+                var preset = p with {Mode=m};
+                var user = Player(0,CsTeam.CounterTerrorist);
+                user.GiveNamedItem("weapon_glock");
+                var bot = Player(1,CsTeam.Terrorist,true);
+                room=Start(preset,user);
+                Utilities.People.Add(bot);
+                if(m>1)
+                {
+                    Test(room.SetLoadout("gun25").Contains("仅经典") && room.challenge.Loadout=="",
+                        "mode-specific weapons protected");
+                    continue;
+                }
+                room.Emit(new EventRoundStart());
+                room.Emit(new EventRoundFreezeEnd());
+                bot.GiveNamedItem("weapon_m4a1");
+                room.SetLoadout("gun25"); room.RunFor(2);
+                Test(bot.Has("weapon_m4a1") && !bot.Has("weapon_awp"),"selection does not rearm a living bot");
+                room.Emit(new EventRoundStart());
+                room.Emit(new EventPlayerSpawn{Userid=bot});
+                room.SetLoadout("gun03");
+                bot.GiveNamedItem("weapon_c4");
+                room.Emit(new EventRoundFreezeEnd());
+                Test(bot.Has("weapon_awp") && !bot.Has("weapon_deagle") && bot.Has("weapon_c4"),
+                     "per-spawn snapshot and bomb preservation");
+                Test(user.Has("weapon_glock") && user.MyWeapons.Count==1, "human inventory left alone");
+                var reinforcement=Player(2,CsTeam.Terrorist,true);
+                Utilities.People.Add(reinforcement);
+                room.Emit(new EventPlayerSpawn{Userid=reinforcement});
+                room.RunFor(1);
+                Test(reinforcement.Has("weapon_deagle"), "reinforcement uses updated weapon");
+                room.SetLoadout("gunauto");
+                bot.RemoveWeapons(); bot.GiveNamedItem("weapon_galilar");
+                room.Emit(new EventPlayerSpawn{Userid=bot}); room.RunFor(1);
+                Test(bot.Has("weapon_galilar") && bot.MyWeapons.Count==1, "automatic inventory restored");
+                room.SetLoadout("gun21");
+                room.GameApply(preset,"next");
+                Test(room.challenge.Loadout=="ak47","advance keeps weapon");
+                room.GameApply(preset,"start");
+                Test(room.challenge.Loadout=="","new match resets weapon");
+                room.SetLoadout("gun21");
+                room.GameMapStart("de_nuke");
+                Test(room.challenge.Loadout=="" && room.SetLoadout("gun25").Contains("请先"),"map resets weapon");
+            }
+            for(int side=0;side<2;side++)
+            {
+                var mode=p with {Side=side};
+                var our=HumanTeam(mode);
+                var their=EnemyTeam(mode);
+                var own=side==0?"ct":"t";
+                var enemy=side==0?"t":"ct";
+                room=Start(mode,Player(0,our));
+                for(int i=1;i<=4;i++) Utilities.People.Add(Player(i,their,true));
+                room.Emit(new EventRoundStart()); room.Emit(new EventRoundFreezeEnd());
+                room.Quick(own+"add");
+                room.RunFor(1);
+                Test(Utilities.People.Count(c=>c.Team==their)==4,"no stealing live opposition before reinforcement");
+                var ally=Player(5,our,true);
+                Utilities.People.Add(ally);
+                room.RunFor(5);
+                Test(ally.Team==our && Server.Commands.Contains("bot_quota 5"), "new teammate kept on correct side");
+                room.Quick(enemy+"add");
+                Utilities.People.Add(Player(6,their,true));
+                room.RunFor(2);
+                Test(room.ManualEnemyBase==5 && ally.Team==our && Server.Commands.Contains("bot_quota 6"),
+                    "independent enemy addition");
+                room.GameApply(mode with{Skill=3},"tune");
+                Test(room.ManualEnemyBase==5 && room.lastQuota==6, "difficulty does not erase side changes");
+                room.Quick("restart");
+                room.Emit(new EventRoundPrestart());
+                room.Emit(new EventRoundStart());
+                room.Emit(new EventRoundFreezeEnd());
+                room.RunFor(1);
+                Test(room.lastQuota==6 && ally.Team==our && room.challenge.Stage==1, "restart keeps roster");
+                room.Quick(own+"sub");
+                Utilities.People.Remove(ally);
+                room.RunFor(2);
+                Test(room.lastQuota==5 && room.lastFriendly==0,"remove own bot only");
+                room.Quick(enemy+"sub");
+                Utilities.People.RemoveAt(5);
+                room.RunFor(2);
+                Test(room.lastQuota==4 && room.ManualEnemyBase==null,"remove opponent only");
+                room.Quick(enemy+"add"); room.Quick(own+"add"); room.Quick("clear");
+                Test(room.lastQuota==4 && room.lastFriendly==0 && room.ManualEnemyBase==null,
+                    "clear reverts both sides to plan");
+                room.Quick(enemy+"add"); room.GameApply(mode with{Count=2},"tune");
+                Test(room.ManualEnemyBase==null && room.lastQuota==2,"explicit bot count clears override");
+                room.Quick(enemy+"add"); room.Quick(own+"add"); room.GameMapStart("de_mirage");
+                Test(room.ManualEnemyBase==null && room.challenge.Friends==0 && room.phase==PlayState.Off,
+                    "map resets manual sides");
+                for(int m=1;m<=4;m++)
+                {
+                    room=Start(mode with {Mode=m},Player(0,our));
+                    Test(room.Quick(own+"add").Contains("仅能调整敌方") && room.lastFriendly==0,
+                        "challenge modes disallow allied bots");
+                    room.Quick(enemy+"add");
+                    Test(room.lastQuota==5 && room.ManualEnemyBase==5,"challenge mode opponent adjustment");
+                    room.Quick("clear");
+                    Test(room.lastQuota==4 && room.ManualEnemyBase==null,"challenge clear restores plan");
+                }
+            }
+            Console.WriteLine($"Simulation: {checks-failures}/{checks} passed");
+            return failures==0 ? 0 : 1;
+        }
+    }
+}

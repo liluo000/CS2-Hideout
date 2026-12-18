@@ -140,6 +140,54 @@ internal static class GameplayTests
             Test(b.EnemyCount(settings with {Count=3},20,humans)==(m==3 ? 4 : 3),"live configuration");
             Test(Challenge.Shop(m)==(m==1||m==3),"shop eligible");
         }
+        for (int side=0;side<2;side++)
+        for (int humans=1;humans<=5;humans++)
+        {
+            var b = new Challenge();
+            var settings = plan with { Side=side,Count=1 };
+            var own = side == 0 ? "ct" : "t";
+            var enemy = side == 0 ? "t" : "ct";
+            Test(b.Change(enemy+"sub",settings,20,humans)!=null, "minimum one enemy");
+            Test(b.Change(own+"sub",settings,20,humans)!=null, "minimum zero allies");
+            for(int i=2;i<=10;i++)
+                Test(b.Change(enemy+"add",settings,20,humans)==null &&
+                    b.EnemyCount(settings,20,humans)==i,"raise one side to ten");
+            Test(b.Change(enemy+"add",settings,20,humans)!=null, "enemy limit");
+            for(int i=1;i<=10-humans;i++)
+                Test(b.Change(own+"add",settings,20,humans)==null && b.AllyCount(settings,20,humans)==i,
+                    "allies share player slots");
+            Test(b.Change(own+"add",settings,20,humans)!=null,"ten total per side");
+            Test(b.AllyCount(settings,20,humans+1)==9-humans,"late human takes a bot slot");
+            Test(b.AllyCount(settings,10,humans)==0 && b.EnemyCount(settings,10,humans)==10-humans,
+                "ten-slot server cap");
+            Test(b.Change("not-a-command",settings,20,humans)!=null && b.ManualBase==10,"invalid action no-op");
+            b.ResetRoster();
+            Test(b.Friends==0 && b.ManualBase==null,"restore saved count");
+            var wave=settings with{Mode=Challenge.Waves};
+            for(int i=0;i<9;i++) b.Advance(Challenge.Waves);
+            Test(b.Change(enemy+"add",wave,20,humans)!=null && b.ManualBase==null,
+                "wave at cap rejects addition");
+            Test(b.Change(enemy+"sub",wave,20,humans)!=null && b.ManualBase==null,
+                "automatic wave enemies protected");
+        }
+        var loadouts = new Challenge();
+        var gunNames = new HashSet<string>();
+        for (int g=0;g<30;g++)
+        {
+            string name = HideoutShared.RoomActions.Weapon("gun"+g.ToString("00"));
+            Test(name.Length>0 && gunNames.Add(name) && name.All(c=>char.IsAsciiLetterOrDigit(c)||c=='_'),
+                 "valid distinct gun name");
+            loadouts.Loadout=name;
+            loadouts.RecordSpawn(15);
+            loadouts.Loadout="";
+            Test(loadouts.TakeGun(15)==name && loadouts.TakeGun(15)=="", "one gun per bot spawn");
+            loadouts.Loadout=name;
+            loadouts.RecordSpawn(17);
+            loadouts.Forget(17);
+            Test(loadouts.TakeGun(17)=="", "disconnect cannot leak gun");
+        }
+        Test(HideoutShared.RoomActions.Weapon("gun30")=="" && HideoutShared.RoomActions.Weapon("gunauto")=="",
+             "reject out of range indices");
         Console.WriteLine($"Gameplay PASS: {checks} checks.");
     }
 }
