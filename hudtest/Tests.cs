@@ -52,6 +52,8 @@ class Tests
             var h=new Hud(first,(i,d)=>{op=i;amount=d;},a=>action=a);
             var card=Field<Border>(h,"content");
             Func<string,Button> button=k=>(Button)card.FindName(k);
+            Func<string,string> text=k=>((TextBlock)card.FindName(k)).Text;
+            var commands=new[]{"ctsub","ctadd","tsub","tadd","restart","clear"};
             Check(!h.Registered,"no hotkey before HWND");
             new WindowInteropHelper(first).EnsureHandle();
             var f8=h.Registered;
@@ -60,8 +62,46 @@ class Tests
             var conflict=new Hud(second,delegate {},delegate {});
             Check(!conflict.Registered || (h.Shortcut=="F8" && conflict.Shortcut=="Ctrl+F8"),"second window selects a free fallback or manual mode");
             conflict.Dispose(); second.Close();
-            h.Update("双人突围 · 炙热沙城 II", "第 3 关   ·   战术烟雾   ·   队伍 2 人\n敌方 4 人，击败精英解锁下一关。",true,4,3,1,3,true);
+            h.Update("经典人机 · 炙热沙城 II", "已增加 1 名 T 人机。\n难度用于后续生成的人机。",true,4,3,1,3,true);
+            h.QuickState(2,4,true,true);
             Save(card,"team");
+            Check(card.ActualHeight<560,"720p panel height");
+            var fit=typeof(Hud).GetMethod("Fit",BindingFlags.NonPublic|BindingFlags.Instance);
+            var win=Field<Window>(h,"panel");
+            foreach(double level in new[]{1.25,1.50,1.75,1.0})
+            {
+                var work=new Size(1280/level,720/level-48);
+                double height=(double)fit.Invoke(h,new object[]{work});
+                card.Measure(new Size(win.Width,Double.PositiveInfinity));
+                Check(height<=work.Height && card.DesiredSize.Height<=work.Height && card.DesiredSize.Width<=win.Width &&
+                    (level>1 || win.Width==348),"720p scaled work area "+level);
+            }
+            Check(text("CtCount")=="2" && text("TCount")=="4","actual team totals");
+            foreach(var command in commands)
+            {
+                Press(button(command));
+                Check(button(command).IsEnabled && action==command,"live "+command);
+            }
+            Check(text("Status").Contains("增加 1 名") && button("ctadd").ToolTip.ToString().Contains("回执"),"room receipt hint");
+            h.QuickState(0,12,true,true);
+            Check(!button("ctsub").IsEnabled && button("tsub").IsEnabled && text("TCount")=="12","CT empty and two digit T count");
+            h.QuickState(1,0,true,true);
+            Check(button("ctsub").IsEnabled && !button("tsub").IsEnabled,"T empty");
+            h.QuickRules(0);
+            Check(!button("ctadd").IsEnabled && button("tadd").IsEnabled,"Challenge protects CT humans");
+            h.QuickRules(1);
+            Check(button("ctadd").IsEnabled && !button("tadd").IsEnabled,"Challenge protects T humans");
+            h.QuickRules(-1);
+            h.QuickState(2,4,false,true);
+            Check(!button("ctsub").IsEnabled && !button("ctadd").IsEnabled && !button("tsub").IsEnabled && !button("tadd").IsEnabled &&
+                button("restart").IsEnabled && button("clear").IsEnabled,"mode locks team buttons only");
+            h.QuickState(2,4,true,false);
+            foreach(var command in commands)
+            {
+                action="";Press(button(command));
+                Check(!button(command).IsEnabled && action=="","busy blocks "+command);
+            }
+            h.QuickState(2,4,true,true);
             Check(button("Apply").IsEnabled && button("Next").IsEnabled,"live actions enabled");
             var plus=Field<Button[]>(h,"up");
             var minus=Field<Button[]>(h,"down");
@@ -73,17 +113,31 @@ class Tests
             Press(button("Invite")); Check(action=="invite","invite action");
             Press(button("Main")); Check(action=="main","main action");
             h.Update("人机练习 · 荒漠迷城","尚未连接私人房间。可复制调整指令，在游戏控制台里粘贴后回车。",false,1,0,0,0,true);
+            h.QuickState(-1,-1,true,true);
+            Check(text("CtCount")=="—" && text("TCount")=="—" && text("QuickHint").Contains("复制"),"unknown counts and offline hint");
+            foreach(var command in commands)
+            {
+                if(command=="ctsub" || command=="tsub" || command=="clear")
+                {
+                    Check(!button(command).IsEnabled,"No unsafe offline fallback "+command);
+                    continue;
+                }
+                Press(button(command));
+                Check(button(command).IsEnabled && action==command && button(command).ToolTip.ToString().Contains("复制"),"offline "+command);
+            }
             Check(button("Apply").Content.ToString()=="复制调整指令","offline fallback");
             Check(!button("Next").IsEnabled,"offline no next");
             Check(!minus[0].IsEnabled && !minus[1].IsEnabled && !minus[2].IsEnabled && !minus[3].IsEnabled,"all lower bounds");
             Save(card,"offline");
             h.SetEnhanced(false);
             Check(((StackPanel)card.FindName("Rows")).Children[2].Visibility==Visibility.Collapsed,"basic hides aim");
+            Save(card,"basic");
             h.SetEnhanced(true);
             Check(((StackPanel)card.FindName("Rows")).Children[3].Visibility==Visibility.Visible,"enhanced restores grenades");
             h.Update("工坊躲猫猫 · 指定房间的地图名很长很长很长很长很长","仅限房主操作。未连接私人服务器。欢迎回到主界面继续选择地图。超过两行的测试文本，不应影响其他操作内容。",false,6,6,6,6,false);
             Save(card,"guest");
             Check(((StackPanel)card.FindName("Settings")).Visibility==Visibility.Collapsed,"guest adjustments hidden");
+            Check(!button("ctadd").IsEnabled && !button("clear").IsEnabled,"guest quick actions blocked");
             Check(button("Invite").IsEnabled,"guest invite");
             h.Dispose(); h.Dispose(); first.Close();
             Check(!h.Registered,"idempotent unregister");
