@@ -17,7 +17,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("藏猫行动 · CS2 好友联机")]
 [assembly: AssemblyProduct("藏猫行动")]
-[assembly: AssemblyVersion("4.0.0.0")]
+[assembly: AssemblyVersion("4.1.0.0")]
 
 namespace Hideout
 {
@@ -99,7 +99,7 @@ namespace Hideout
         public AppWindow(Desktop system, bool live)
         {
             os = system;
-            Title = "藏猫行动 4.0  ·  CS2 好友联机";
+            Title = "藏猫行动 4.1  ·  CS2 好友联机";
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = Paint("#10151D");
             SizeToScreen();
@@ -241,12 +241,12 @@ namespace Hideout
         }
         async void Refresh(bool feedback)
         {
-            if (busy) return;
+            if (busy || managing) return;
             busy = true;
             try
             {
                 var snapshot = await Task.Run(() => Tuple.Create(SteamScan.Read(), SteamScan.Running("steam"), os.GameOpen()));
-                if (closing) return;
+                if (closing || managing) return;
                 scan = snapshot.Item1; steamRunning = snapshot.Item2; gameRunning = snapshot.Item3;
                 string path = run.Active ? run.Root : BotInstall.DirectoryFor(scan.Cs2Exe);
                 if (feedback || path != install.Root) install = BotInstall.Check(path);

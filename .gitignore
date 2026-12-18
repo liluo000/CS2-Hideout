@@ -1,4 +1,8 @@
 # Local build and test output
+out-core/
+.hideout-core-v41
+.hideout-cache-*/
+.hideout-preserved-*/
 bin/
 obj/
 .vs/
@@ -18,3 +22,6 @@ screens/
 gameinfo.gi*
 *.log
 *.bak
+
+/Core.zip
+/upstream/

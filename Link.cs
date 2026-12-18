@@ -11,6 +11,7 @@ namespace Hideout
     internal sealed class RoomState
     {
         public int Ack, Arena, People, Bots;
+        public int CTBots=-1, TBots=-1;
         public string Reply, Relay, Description;
         public BotPlan Plan;
         public static RoomState Parse(string frame)
@@ -18,11 +19,13 @@ namespace Hideout
             if (String.IsNullOrEmpty(frame) || frame.Length > 1024) return null;
             var fields=frame.Split('|');
             var s=new RoomState();
-            if (fields.Length!=9 || !Int32.TryParse(fields[0],out s.Ack) || s.Ack<0 ||
+            if ((fields.Length!=9 && fields.Length!=11) || !Int32.TryParse(fields[0],out s.Ack) || s.Ack<0 ||
                 !Int32.TryParse(fields[2],out s.Arena) || s.Arena < -1 || s.Arena > 4 ||
                 !Int32.TryParse(fields[3],out s.People) || s.People<0 || s.People>64 ||
                 !Int32.TryParse(fields[4],out s.Bots) || s.Bots<0 || s.Bots>64 ||
                 (fields[7]!="1" && fields[7]!="0") || fields[1].Length>80 || fields[8].Length>120) return null;
+            if (fields.Length==11 && (!Int32.TryParse(fields[9],out s.CTBots) || s.CTBots<0 || s.CTBots>s.Bots ||
+                !Int32.TryParse(fields[10],out s.TBots) || s.TBots<0 || s.TBots>s.Bots-s.CTBots)) return null;
             s.Reply=fields[1]; s.Relay=Party.IsRelay(fields[5]) ? fields[5] : "";
             s.Description=fields[8];
             if (fields[6].Length>0)

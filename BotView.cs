@@ -79,7 +79,8 @@ namespace Hideout
             Bind("Standard", () => { plan.Enhanced=false;plan.Mode=0;plan.Rotate=false; UpdateState(); });
             Bind("Enhanced", () => { plan.Enhanced=true; UpdateState(); });
             Bind("ModStatus", BotDetails);
-            Bind("Guide", () => os.Open(BotInstall.Docs));
+            Bind("Commands",CommandBook);
+            Bind("Profile",Profiles);
             Bind("Setup", () => {
                 if (!host) { Receive(); return; }
                 if(Connected) {
@@ -95,40 +96,22 @@ namespace Hideout
             if (!live) return;
             watcher.Interval = TimeSpan.FromSeconds(2);
             watcher.Tick += delegate {
-                if (!run.Active) { watcher.Stop(); return; }
-                try
-                {
-                    bool seen = run.SeenGame;
-                    if (run.Update())
-                    {
-                        watcher.Stop(); ClearLive(); InspectMod();
-                        Note(seen ? "CS2 已退出，已恢复启动前的 gameinfo.gi。" : "未检测到 CS2 启动，已自动恢复原配置。");
-                        if (closeOnExit) Close();
-                    }
-                    else if (!seen && run.SeenGame) InspectMod();
-                }
-                catch (Exception e)
-                {
-                    watcher.Stop(); closeOnExit=false;
-                    if (WindowState == WindowState.Minimized) WindowState=WindowState.Normal;
-                    InspectMod(); Problem("自动恢复未完成",e);
-                }
+                if(managing)return;
+                if(!run.Active) {watcher.Stop();return;}
+                bool seen=run.SeenGame;
+                if(run.ShouldRestore()) RestoreRoom(false);
+                else if(!seen && run.SeenGame) InspectMod();
             };
             Closing += (s,e) => {
-                if (!run.Active) return;
-                if (os.GameOpen())
+                if(managing) {e.Cancel=true;return;}
+                if(!run.Active)return;
+                e.Cancel=true;
+                if(os.GameOpen())
                 {
-                    e.Cancel=true; closeOnExit=true; WindowState=WindowState.Minimized;
+                    closeOnExit=true;WindowState=WindowState.Minimized;
                     return;
                 }
-                try { run.Stop(install.Root); }
-                catch (Exception err)
-                {
-                    e.Cancel=true; watcher.Stop(); InspectMod();
-                    Dialog("已保留配置备份", err.Message,
-                        "游戏或其他工具可能改过配置。关闭后请先核对文件，再进入正常匹配。", false,
-                        "返回检查", Dismiss, "保留现场并退出", () => { run=new BotRun(os); Close(); });
-                }
+                RestoreRoom(true);
             };
             StateChanged += delegate { if (WindowState != WindowState.Minimized) closeOnExit=false; };
             if (install.State == BotState.Managed || Leftovers)
@@ -155,13 +138,13 @@ namespace Hideout
             ShowChoice("CountChoices",plan.Count-1); ShowChoice("LevelChoices",plan.Skill);
             ShowChoice("AimChoices",plan.Aim); ShowChoice("GrenadeChoices",plan.Nades);
             string team = BotPlan.Teams[plan.Side];
-            T("Matchup").Text = "好友选 " + team + "    vs    " + (plan.Mode==1 || plan.Mode==3 ? "起始 " : "") + plan.Count + " 名 " + BotPlan.Teams[1-plan.Side] + " 人机";
+            T("Matchup").Text = "我方 " + team + "    vs    " + (plan.Mode==1 || plan.Mode==3 ? "起始 " : "") + plan.Count + " 名 " + BotPlan.Teams[1-plan.Side] + " 人机";
             T("ApplyNote").Text = host ? "队长进图后按 ~ 粘贴并回车。将重开本局。" : "进图按 M 选 " + team + "。开局指令只需队长执行。";
             B("Setup").Content = host ? "复制开局指令" : "导入队长邀请";
             B("Setup").ToolTip = host ? plan.Command() : "粘贴队长发来的人机设置或房间邀请";
             T("Ready").Text = host ? (plus ? "准备增强人机" : "准备练习房") : "和队长同队";
             T("MapState").Foreground = Pale;
-            T("MapState").Text = host ? (plus ? (install.Verified ? "v1.4.10 已核验 · "+ install.Profile +"档" : "需检查本机增强组件") :
+            T("MapState").Text = host ? (plus ? (install.Verified ? "已内置 v1.4.10 · "+ ProfileName +"档" : "需检查本机增强组件") :
                 "使用 CS2 自带的练习模式") : "按 M 选择 " + team + "，等待队长开局";
             if (modHost && install.Verified) T("MapState").Foreground = Mint;
             B("Workshop").Content = "检查配置";
@@ -179,9 +162,12 @@ namespace Hideout
                 "进图选择 " + team + "。若未能自动加入，请打开控制台，\n粘贴队长发来的 connect 命令并回车。\n只有设置没有地址时，向队长要直连邀请。";
             B("Message").ToolTip = host ? "复制人机参数与地图，尚未包含本局地址" : "接收人机方案、直连地址或现成的 Steam 大厅邀请";
             B("Quick").Content = "人机帮助  ↗";
-            B("ModStatus").Content = install.Verified ? "Bot Improver   /   已安装，未启用" : "Bot Improver   /   查看组件";
+            B("ModStatus").Content = install.Verified ? "内置人机   /   已就绪" : "内置人机   /   检查";
             B("ModStatus").Foreground = Pale;
-            T("Foot").Text = plus ? "增强模式仅限私人对局，不能用于官匹或第三方对战平台。" : "队长须保持在线。基础模式沿用本机已有的练习配置。";
+            B("Commands").IsEnabled=host;
+            B("Profile").Content=plus && install.Verified ? "档案 · "+ProfileName : "人机档案";
+            B("Profile").IsEnabled=host && plus;
+            T("Foot").Text = plus ? "仅限私人对局。退出 CS2 后自动恢复配置。" : "队长须保持在线。基础模式沿用本机已有的练习配置。";
             if (blocked)
             {
                 string label = owned ? (gameRunning ? "增强配置生效 · 进图验证" : "待恢复启动配置") :
@@ -189,7 +175,7 @@ namespace Hideout
                 T("MapState").Text = label;
                 T("MapState").Foreground = Lemon;
                 B("Workshop").Content = owned && !gameRunning ? "恢复配置" : "查看详情";
-                B("ModStatus").Content = "Bot Improver   /   " + label;
+                B("ModStatus").Content = "内置人机   /   " + label;
                 B("ModStatus").Foreground = Lemon;
                 if (!modHost || !gameRunning) T("LaunchText").Text = "检查启动配置";
                 if (!modHost) T("Foot").Text = "切换到其他模式前，请退出游戏并检查启动配置。";
@@ -205,7 +191,7 @@ namespace Hideout
         {
             Dialog(BotPlan.Modes[plan.Mode]+" · 组队指南",
                 HelpLines[plan.Mode]+((plan.Mode==1 || plan.Mode==3)?"\n击杀额外奖励 $500。在聊天框输入 !heal 回 40 血（$1000），!armor 补甲（$1500），!rescue 救一名队友（$2000，每轮一次）。":"")+
-                "\n\n基础人机\n队长在大厅邀请好友，进入「练习 → 休闲」。大家按 M 选同一边，队长按 ~ 粘贴开局指令。\n\n增强私房\n退出 CS2 后从这里启动，连接后自动开局。未进图可手动开休闲练习。按 F8 调整人数、难度、瞄准和投掷，建议用全屏窗口模式。复制直连邀请给好友，若无地址，输入 status 手动生成。",
+                "\n\n基础人机\n队长在大厅邀请好友，进入「练习 → 休闲」。大家按 M 选同一边，队长按 ~ 粘贴开局指令。\n\n增强私房\n退出 CS2 后从这里启动，单人也能开局。若停在选边界面，按 M 选择我方。按 F8 分队增减人机、调难度或重开。建议用全屏窗口。复制直连邀请给好友，若无地址，输入 status 手动生成。",
                 "若进图后仍未连接，输入 bot_aim 检查插件是否生效。若提示未知命令，请退出并检查组件。增强仅用于私房，退出 CS2 并确认恢复后再正常启动。",
                 false, "知道了", Dismiss, "查看项目说明  ↗", () => os.Open(BotInstall.Docs));
         }
@@ -218,12 +204,20 @@ namespace Hideout
         bool NormalAllowed()
         {
             var state = BotSession.Inspect(run.Active ? run.Root : BotInstall.DirectoryFor(scan.Cs2Exe));
-            if (!run.Active && !Stage.Present(BotInstall.DirectoryFor(scan.Cs2Exe)) && (state == BotState.Normal || state == BotState.Missing)) return true;
+            if (!run.Active && !Stage.Present(BotInstall.DirectoryFor(scan.Cs2Exe)) && !Bundle.Present(BotInstall.DirectoryFor(scan.Cs2Exe)) && (state == BotState.Normal || state == BotState.Missing)) return true;
             BotDetails(); return false;
         }
         void BotDetails()
         {
             InspectMod();
+            if(run.Active && gameRunning)
+            {
+                string diagnostic=RoomDiagnostics();
+                Dialog("私房状态",diagnostic,
+                    "进图后最多重试三次。若仍无对手，按 M 选我方后按 F8 重开回合。退出 CS2 后会恢复启动前的文件。",
+                    false,"知道了",Dismiss,"复制诊断",()=>Copy(diagnostic,"已复制私房状态，不含玩家信息、连接地址或密钥。"));
+                return;
+            }
             if (install.State == BotState.Managed || Leftovers)
             {
                 Dialog("临时增强配置", gameRunning ?
@@ -233,8 +227,7 @@ namespace Hideout
                     false, gameRunning ? "知道了" : "恢复启动前配置", () => {
                         if (gameRunning) { Dismiss(); return; }
                         if (!interactive) return;
-                        try { run.Stop(install.Root); watcher.Stop(); Dismiss(); InspectMod(); Note("已恢复本工具启动前的 gameinfo.gi。"); }
-                        catch (Exception ex) { Problem("未能恢复",ex); }
+                        RestoreRoom(false);
                     }, "返回", Dismiss);
             }
             else if (install.State == BotState.External || install.State == BotState.Conflict)
@@ -247,17 +240,16 @@ namespace Hideout
             }
             else if (!install.Verified)
             {
-                Dialog("增强组件检查",install.Problem + " 本工具的临时增强启动适配 Windows v1.4.10。若你使用其他版本，请用对应面板启动，在这里复制指令和邀请。",
-                    "基础模式无需安装插件。安装或更新前请备份自定义配置，完成后按 F5 检查。",false,
+                Dialog("增强组件检查",install.Problem,
+                    "增强包已随程序提供。确认 Steam 和 CS2 安装位置后按 F5 重新检查。",false,
                     "使用基础模式", () => { Dismiss(); plan.Enhanced=false;plan.Mode=0;plan.Rotate=false; SwitchTab(true); },
-                    "项目发布页  ↗", () => os.Open(BotInstall.Release));
+                    "返回", Dismiss);
             }
             else
             {
-                Dialog("增强组件已就绪", "本机 10 个核心文件与 Windows v1.4.10 发布包一致。当前机器人档案为" + install.Profile + "档。gameinfo.gi 未挂载增强路径。\n\n" +
-                    "基础模式不会加载这些插件，但使用本机现有的游戏规则。增强模式可调瞄准和投掷。要检验实际加载，请在私人练习图控制台输入 bot_aim。",
-                    "此检查只核对文件，不能保证游戏更新后插件仍可运行。无需同时开启原面板。",
-                    false, "知道了", Dismiss, "项目说明  ↗", () => os.Open(BotInstall.Docs));
+                Dialog("内置增强组件", "CS2-Bot-Improver v1.4.10  ·  ed0ard 与贡献者\n本次使用"+ProfileName+"档。内置移动与战术、瞄准、投掷、购买、饰品及伤害报告。所需框架和私房插件随程序提供。\n\n启动时核对文件。已有配置会保留，无法兼容的框架会提示冲突。无需另开其他面板。",
+                    "仅供私人房间使用。CS2 更新可能影响插件兼容性，进图后按 F8 查看连接。", false,
+                    "知道了", Dismiss,"项目说明  ↗",()=>os.Open(BotInstall.Docs));
             }
         }
         void BotLaunch()
@@ -276,23 +268,14 @@ namespace Hideout
             }
             string root=install.Root;
             Dialog("启动好友私人对局",
-                BotPlan.Modes[plan.Mode]+"  ·  "+BotPlan.Maps[plan.Arena]+"  ·  "+plan.Count+" 名人机\n\n将备份 gameinfo.gi，临时挂载已安装的 Bot Improver、Metamod 和内置 HideoutRoom 私房插件。通过 Steam 使用 -insecure -console 启动，载入所选休闲地图，连接后自动开局。\n\n" +
+                BotPlan.Modes[plan.Mode]+"  ·  "+BotPlan.Maps[plan.Arena]+"  ·  "+plan.Count+" 名人机\n\n将备份 gameinfo.gi，临时加载内置人机（"+ProfileName+"档）、Metamod 和私房插件。通过 Steam 使用 -insecure -console 启动。进图后自动分队，单人也能开局。\n\n" +
                 "此模式会加载本机现有第三方插件。只用于私人练习，不能参加官匹、FACEIT 等公开对局。不要同时运行原面板。",
                 "完全退出 CS2 后自动恢复。游戏运行时关闭本工具会最小化，恢复后再退出。若异常中断，请重新打开本工具检查备份。",
                 false,"确认并启动", () => {
                     if (!interactive) { Note("测试模式，未启动。"); return; }
                     InspectMod();
                     if (root != install.Root || !install.Verified || install.State != BotState.Normal) { BotDetails(); return; }
-                    try
-                    {
-                        ClearLive();run.Start(root,scan.SteamExe,plan.Arena); initial=plan.Clone();watcher.Start(); Dismiss(); InspectMod();
-                        Note("已请求 Steam 开图。进入私人房间后按 F8 调整。");
-                    }
-                    catch (Exception ex)
-                    {
-                        if (run.Active) watcher.Start();
-                        InspectMod(); Problem("未能启动增强模式", ex);
-                    }
+                    StartRoom(root);
                 }, "取消", Dismiss);
         }
         void Problem(string title, Exception err)

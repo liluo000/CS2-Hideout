@@ -22,6 +22,8 @@ namespace Hideout
                 plan=BotPlan.Decode("1004202",false);initial=plan.Clone();
                 ReceiveFrame(RoomState.Parse("0|等待队长|-1|0|0|||0|准备中"));
                 test(!Connected && outbound==null,"Wait until the host has actually joined");
+                ReceiveFrame(RoomState.Parse("0|正在自动开局|0|1|0|||0|队长进图|0|0"));
+                test(Connected && outbound==null && initial!=null,"Server seed avoids a second start for solo host");
                 ReceiveFrame(RoomState.Parse("0|等待队长|0|2|0|||0|等待队长开始"));
                 test(Connected && outbound=="1|start|1004202|0","Initial plan sent once");
                 ReceiveFrame(RoomState.Parse("1|已应用开局|0|2|4|[A:1:12345678:992]|1004202|0|突围 1/10 · 2 人 · 4 机 · 0胜"));
@@ -32,6 +34,8 @@ namespace Hideout
                 test(outbound!=null && !B("Setup").IsEnabled,"Stale reply cannot confirm pending request");
                 ReceiveFrame(RoomState.Parse("2|已应用调整|0|2|5|[A:1:12345678:992]|1005302|0|突围 1/10 · 2 人 · 5 机 · 0胜"));
                 test(room.Bots==5 && room.Plan.Skill==3 && B("Setup").IsEnabled,"Live status follows server roster and expert level");
+                string report=RoomDiagnostics();
+                test(!report.Contains(run.Key) && !report.Contains("12345678") && report.Contains("5 机"),"Diagnostics omit key and relay");
                 LiveInvitation();Show("Toast",false);render("live");
                 HudAction("next");test(outbound=="3|next|1005302|0","Skip sends a single next request");
                 ReceiveFrame(RoomState.Parse("3|已切换轮次|0|2|5||1005302|0|突围 2/10"));
@@ -119,7 +123,11 @@ namespace Hideout
             var settings = BotInstall.Check(root);
             Console.WriteLine("Local inspection: Mode={0} verified={1} profile={2} {3}",settings.State,settings.Verified,settings.Profile,settings.Problem);
             Check(Get<Grid>("BotPane").Visibility==Visibility.Visible, "Coop entry");
-            Click("Enhanced"); Click("Workshop"); Render("install"); Click("Dismiss");
+            Click("Enhanced"); Click("Profile"); Render("profiles");
+            Check(Get<StackPanel>("Slots").Children.Count==4,"Three native bot profiles and automatic selection");
+            Press((Button)Get<StackPanel>("Slots").Children[1]);
+            Check(Read("MapState").Contains("简单") || !settings.Verified,"Selected profile");
+            Click("Dismiss"); Click("Workshop"); Render("install"); Click("Dismiss");
             if (settings.Verified && settings.State == BotState.Normal && !SteamScan.Running("cs2"))
             {
                 Click("Launch"); Render("consent");
@@ -219,21 +227,26 @@ namespace Hideout
             else File.WriteAllText(file,"GameInfo {\n FileSystem {\n SearchPaths {\n Game csgo\n Game core\n }\n }\n}\n");
             string before = Convert.ToBase64String(File.ReadAllBytes(file));
             var runner = new BotRun(this);
-            runner.Start(temp,"MockSteam");
+            Check(BotInstall.Check(temp).Verified,"Clean game directory needs no external plugin");
+            runner.Start(temp,"MockSteam",0,BotPlan.Decode("0004202",false),1);
+            Check(runner.Key.EndsWith("4b4100042020") && Bundle.Present(temp),"Seed plan and deployment receipt");
+            Check(File.Exists(Path.Combine(temp,@"addons\counterstrikesharp\plugins\BotState\BotState.dll")) &&
+                !File.Exists(Path.Combine(temp,"Panel.exe")) && !Directory.Exists(Path.Combine(temp,"cfg")),"Integrated runtime, no third-party panel or player config");
             Check(Stage.Present(temp) && runner.Key.Length==64 && launch.EndsWith("+map de_dust2"),"Mock staged session with selected map");
             Check(BotSession.Inspect(temp)==BotState.Managed && runner.Active && !runner.Update(), "Steam launch pending");
             playing=true;
             Check(!runner.Update() && runner.SeenGame,"Wait for game exit");
             window.TestRoom(runner,Check,Render);
             Check(BotPlan.Parse(copied).Mode==1 && copied.EndsWith("connect [A:1:12345678:992]"),"Live invitation uses server plan");
+            window.RunBookChecks(runner,Check,Render,()=>copied);
             try {runner.Stop(temp); Check(false,"Cannot change files during gameplay");} catch(InvalidOperationException){}
             playing=false;
             Check(runner.Update() && !runner.Active && Convert.ToBase64String(File.ReadAllBytes(file))==before, "Exit restores byte-identical config");
-            Check(!Stage.Present(temp) && runner.Key==null,"No private plugin or key after exit");
+            Check(!Bundle.Present(temp) && !Stage.Present(temp) && runner.Key==null,"No private plugin or key after exit");
             failRun=true;
             try {runner.Start(temp,"MockSteam");Check(false,"Bad start should throw");} catch(IOException){}
             Check(!runner.Active && Convert.ToBase64String(File.ReadAllBytes(file))==before,"Failed launch rolls back");
-            Check(!Stage.Present(temp),"Failed launch removes temporary plugin");
+            Check(!Bundle.Present(temp) && !Stage.Present(temp),"Failed launch removes temporary plugin");
             failRun=false;
             File.Delete(file); Directory.Delete(Path.Combine(temp,@"addons\counterstrikesharp\plugins"));
             Directory.Delete(Path.Combine(temp,@"addons\counterstrikesharp"));

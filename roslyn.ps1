@@ -7,7 +7,7 @@ try {
     Add-Type -Path (Join-Path $PSHOME 'Microsoft.CodeAnalysis.dll')
     Add-Type -Path (Join-Path $PSHOME 'Microsoft.CodeAnalysis.CSharp.dll')
     $runtime=(Get-ChildItem -LiteralPath "$CSSRoot\dotnet\shared\Microsoft.NETCore.App" -Directory | Where-Object Name -like '10.*' | Sort-Object Name -Descending | Select-Object -First 1).FullName
-    $files=@(Get-ChildItem "$runtime\*.dll";Get-Item "$CSSRoot\api\CounterStrikeSharp.API.dll";Get-ChildItem "$CSSRoot\api\Microsoft.Extensions.*.dll")
+    $files=@(Get-ChildItem "$runtime\*.dll";Get-Item "$CSSRoot\api\CounterStrikeSharp.API.dll";Get-ChildItem "$CSSRoot\api\Microsoft.Extensions.*.dll"; Get-ChildItem "$CSSRoot\shared\*\*.dll")
     $refs=[System.Collections.Generic.List[Microsoft.CodeAnalysis.MetadataReference]]::new()
     foreach ($file in $files) {
         try { [void][System.Reflection.AssemblyName]::GetAssemblyName($file.FullName) } catch { continue }
@@ -19,7 +19,7 @@ try {
         $trees.Add([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content -LiteralPath $source -Raw),$null,$source))
     }
     $kind=if($Program){[Microsoft.CodeAnalysis.OutputKind]::ConsoleApplication}else{[Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary}
-    $opt=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new($kind).WithNullableContextOptions([Microsoft.CodeAnalysis.NullableContextOptions]::Enable).WithOptimizationLevel([Microsoft.CodeAnalysis.OptimizationLevel]::Release)
+    $opt=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new($kind).WithNullableContextOptions([Microsoft.CodeAnalysis.NullableContextOptions]::Enable).WithOptimizationLevel([Microsoft.CodeAnalysis.OptimizationLevel]::Release).WithDeterministic($true).WithAllowUnsafe($true)
     $c=[Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create([System.IO.Path]::GetFileNameWithoutExtension($OutputFile),$trees,$refs,$opt)
     $stream=[System.IO.MemoryStream]::new()
     $r=$c.Emit($stream)
@@ -32,3 +32,4 @@ try {
     }
     "Compiled $OutputFile ($($stream.Length))"
 } finally {Pop-Location}
+

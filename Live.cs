@@ -11,7 +11,7 @@ namespace Hideout
     internal sealed partial class AppWindow
     {
         static readonly string[] HelpLines = {
-            "好友同队对战人机。F8 可在对局中修改设置。",
+            "单人也能开局。按 F8 可分别增减 CT 和 T 人机。",
             "合作闯 10 关，每两关增援。失败重试当前关。",
             "每回合统一随机武器，连续两轮不会重复。",
             "每波增加敌人，每 5 波有首领。团灭从头来。",
@@ -29,7 +29,7 @@ namespace Hideout
             (DateTime.UtcNow-lastReceived).TotalSeconds < 4; } }
         bool SameGame { get { return Connected && room.Plan!=null && plan.Enhanced &&
             plan.Mode==room.Plan.Mode && plan.Arena==room.Arena && plan.Side==room.Plan.Side; } }
-        bool Leftovers { get { return install.State==BotState.Normal && Stage.Present(install.Root); } }
+        bool Leftovers { get { return install.State==BotState.Normal && (Stage.Present(install.Root) || Bundle.Present(install.Root)); } }
         void InitLive(bool live)
         {
             Choice("ModeChoices",BotPlan.Modes,i=>{ plan.Mode=i; if(i!=0)plan.Enhanced=true; });
@@ -88,7 +88,7 @@ namespace Hideout
         }
         async void PollRoom()
         {
-            if(reading || closing)return;
+            if(reading || closing || managing)return;
             string key=run.Key;
             if(key==null)
             {
@@ -105,7 +105,7 @@ namespace Hideout
                 }
                 string command=outbound??"poll";
                 var frame=await Task.Run(()=>RoomState.Fetch(key,command));
-                if(closing || key!=run.Key)return;
+                if(closing || managing || key!=run.Key)return;
                 if(frame!=null) ReceiveFrame(frame);
                 else if(room!=null && (DateTime.UtcNow-lastReceived).TotalSeconds>=4)
                 {
@@ -131,7 +131,7 @@ namespace Hideout
                         plan.Arena=room.Arena;
                     lastPlan=room.Plan.Clone(); initial=null;
                 }
-                else if(outbound==null && initial!=null)
+                else if(outbound==null && initial!=null && room.Reply!="正在自动开局")
                 {
                     var start=initial; initial=null; SendPlan("start",start);
                 }
@@ -171,7 +171,7 @@ namespace Hideout
             T("PlayTitle").Text="邀请好友一起玩";
             T("PlayHint").Text="进图后尝试自动读取房间地址。复制邀请发给\n好友，大家按 M 选 "+BotPlan.Teams[plan.Side]+"。若无地址，按 ~ 输入\nstatus，再点下方按钮生成直连邀请。";
             T("TeamTitle").Text="开启私人房间";
-            T("TeamHint").Text="启动时自动载图，未进图可手动选「练习 → 休闲」。";
+            T("TeamHint").Text="支持单人开局。进入地图后自动分队并添加人机。";
             T("ApplyNote").Text=HelpLines[plan.Mode].Replace("F8",hud==null?"F8":hud.Registered?hud.Shortcut:"浮窗");
             if (plan.Mode!=0 || plan.Rotate) {
                 B("Setup").Content="查看玩法";B("Setup").ToolTip=HelpLines[plan.Mode];
@@ -189,7 +189,7 @@ namespace Hideout
             {
                 T("Ready").Text="等待私房连接";
                 T("MapState").Text=room!=null && room.Arena<0?"请进入支持的练习地图":"尚未收到游戏回执";
-                T("ApplyNote").Text="连接后自动应用开局方案。未连上可查看帮助。";
+                T("ApplyNote").Text="进图后自动开局。若卡在选边界面，按 M 选择我方。";
                 return;
             }
             T("Ready").Text="私人房已连接";
@@ -197,7 +197,7 @@ namespace Hideout
             T("MapState").Foreground=Mint;
             T("TeamTitle").Text=room.Plan==null?"准备开局":BotPlan.Modes[room.Plan.Mode]+"进行中";
             T("TeamHint").Text=outbound!=null?"正在等待私房确认…":String.IsNullOrEmpty(room.Description)?room.Reply:room.Description;
-            B("ModStatus").Content="Bot Improver   /   私房已连接";B("ModStatus").Foreground=Mint;
+            B("ModStatus").Content="内置人机   /   已连接";B("ModStatus").Foreground=Mint;
             B("Setup").Content=outbound!=null?"等待确认…":SameGame?"应用调整":"应用并开局";
             B("Setup").ToolTip=SameGame?"保持当前回合，更新人数、难度、瞄准、投掷和换图规则":"确认后重开回合，重新计算挑战进度";
             T("ApplyNote").Text=SameGame?"调整保留当前回合。难度影响后续生成的人机。":"变更玩法、地图或阵营需要重新开局。";
@@ -229,6 +229,7 @@ namespace Hideout
             if(action=="main") { if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal; Show();Activate();return; }
             if(action=="invite") { LiveInvitation();return; }
             if(!bots || !host || ModalVisible) {Flash("请先返回主面板确认当前操作。");return;}
+            if(HideoutShared.RoomActions.Known(action)) { CommandAction(action);return; }
             if(Connected && room.Plan!=null)
             {
                 var p=room.Plan.Clone();
@@ -252,6 +253,9 @@ namespace Hideout
             if(DateTime.UtcNow<flashUntil)status=hudHint;
             hud.Update(title,status,active,plan.Count,plan.Skill,plan.Aim,plan.Nades,bots && host);
             hud.SetEnhanced(plan.Enhanced);
+            hud.QuickState(active ? room.CTBots : -1,active ? room.TBots : -1,true,
+                !managing && outbound==null && !ModalVisible && (active || !run.Active));
+            hud.QuickRules(active && room.Plan.Mode!=0 ? room.Plan.Side : -1);
         }
         void PresetDialog()
         {

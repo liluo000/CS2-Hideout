@@ -70,7 +70,7 @@
     </Canvas>
    </Viewbox>
    <TextBlock FontSize="24" Margin="14,0,0,1" VerticalAlignment="Center" FontWeight="Bold">藏猫行动</TextBlock>
-   <TextBlock FontSize="14" Foreground="#E4FC53" FontFamily="Bahnschrift" Margin="7,4,0,0" VerticalAlignment="Center">4.0</TextBlock>
+   <TextBlock FontSize="14" Foreground="#E4FC53" FontFamily="Bahnschrift" Margin="7,4,0,0" VerticalAlignment="Center">4.1</TextBlock>
    <Border Width="1" Background="#39424E" Height="22" Margin="18,0"/>
    <Button x:Name="BotTab" Style="{StaticResource bare}" Padding="17,0" FontSize="16" Height="40" Content="好友人机"/>
    <Button x:Name="HideTab" Style="{StaticResource bare}" Padding="17,0" FontSize="16" Height="40" Margin="6,0,0,0" Content="工坊躲猫猫"/>
@@ -153,7 +153,7 @@
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Button x:Name="Standard" Style="{StaticResource bare}" Content="基础人机" FontSize="15"/>
-      <Button Grid.Column="1" x:Name="Enhanced" Style="{StaticResource bare}" Content="Bot Improver 增强" FontSize="15"/>
+      <Button Grid.Column="1" x:Name="Enhanced" Style="{StaticResource bare}" Content="内置增强人机" FontSize="15"/>
      </Grid>
     </Border>
    </Grid>
@@ -176,7 +176,7 @@
    <Grid Grid.Row="5">
     <TextBlock x:Name="UtilLabel" Text="投掷频率" VerticalAlignment="Center" FontWeight="DemiBold"/>
     <UniformGrid x:Name="GrenadeChoices" Columns="5" Height="40" Margin="89,0,-4,0"/>
-    <TextBlock x:Name="BasicNote" Foreground="{StaticResource muted}" FontSize="14" VerticalAlignment="Center" Text="基础模式不加载增强插件。想调节瞄准偏好和投掷频率，可切到 Bot Improver。"/>
+    <TextBlock x:Name="BasicNote" Foreground="{StaticResource muted}" FontSize="14" VerticalAlignment="Center" Text="基础模式不加载增强插件。想调节瞄准偏好和投掷频率，可切到内置增强。"/>
    </Grid>
    <UniformGrid Grid.Row="6" x:Name="ModeChoices" Columns="5" Height="43" Margin="-4,9,-4,0" VerticalAlignment="Top"/>
    <Border Grid.Row="6" Background="#1A222E" CornerRadius="14" BorderThickness="1" BorderBrush="#2A3545" Margin="0,66,0,0">
@@ -252,7 +252,8 @@
    <Border Height="13" Width="1" Margin="12,0,5,0" Background="#475469"/>
    <Button x:Name="Rotation" Content="自动换图 · 关" Style="{StaticResource bare}" Height="34" FontSize="13" ToolTip="突围和生存每通过 10 关换图，其余玩法每 10 回合换图"/>
    <Button x:Name="NextMap" Content="下一张图  →" Style="{StaticResource bare}" Height="34" FontSize="13"/>
-   <Button x:Name="Guide" Content="项目说明  ↗" Style="{StaticResource bare}" Height="34" FontSize="13"/>
+   <Button x:Name="Profile" Content="人机档案" Style="{StaticResource bare}" Height="34" FontSize="13"/>
+   <Button x:Name="Commands" Content="常用指令" Height="33" Padding="15,0" Margin="8,0,0,0" BorderBrush="#546C49" Foreground="{StaticResource accent}" Background="#28372F" FontSize="14"/>
   </StackPanel>
   <TextBlock x:Name="Foot" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#96A5BC" FontSize="13"/>
  </Grid>

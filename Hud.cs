@@ -37,7 +37,11 @@ namespace Hideout
         readonly Action<string> send;
         readonly Button[] down = new Button[4], up = new Button[4];
         readonly TextBlock[] values = new TextBlock[4];
-        readonly static string[] labels = {"敌方人数","人机难度","瞄准偏好","投掷频率"};
+        readonly static string[] quickActions={"ctsub","ctadd","tsub","tadd","restart","clear"};
+        readonly static string[] quickLabels={"CT 人机 −1","CT 人机 +1","T 人机 −1","T 人机 +1","重开回合","清除己方人机并恢复方案"};
+        bool connected, editable, teams, ready;
+        int ctBots=-1, tBots=-1;
+        readonly static string[] labels = {"方案敌人数","人机难度","瞄准偏好","投掷频率"};
         readonly static string[][] names = {
             new[] {"","1 人","2 人","3 人","4 人","5 人"},
             new[] {"简单","普通","困难","专家"},
@@ -73,6 +77,12 @@ namespace Hideout
                 }
             };
             for (int i=0;i<4;i++) MakeRow(i);
+            foreach(string name in quickActions)
+            {
+                string action=name;
+                var key=Button(action);
+                key.Click+=delegate { if (key.IsEnabled) Send(action); };
+            }
             Button("CloseHud").Click += delegate { Hide(true); };
             Button("Apply").Click += delegate { Send("tune"); };
             Button("Next").Click += delegate { Send("next"); };
@@ -136,7 +146,7 @@ namespace Hideout
 
         void MakeRow(int index)
         {
-            var row = new Grid { Height=41 };
+            var row = new Grid { Height=37 };
             row.ColumnDefinitions.Add(new ColumnDefinition());
             foreach (var width in new[] { 36,94,36 })
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(width) });
@@ -198,7 +208,40 @@ namespace Hideout
             Button("Apply").IsEnabled=enabled;
             Button("Apply").ToolTip=online ? "将调整发送给私人房间" : "在 CS2 控制台中粘贴并回车";
             Button("Next").IsEnabled=enabled && online;
+            connected=online; editable=enabled;
+            RefreshQuick();
             if (resized && panel.IsVisible) Place();
+        }
+        int restrictedSide=-1;
+        public void QuickRules(int side)
+        {
+            if(disposed || restrictedSide==side)return;
+            restrictedSide=side; RefreshQuick();
+        }
+        public void QuickState(int ct,int t,bool allowTeams,bool canSend)
+        {
+            if(disposed)return;
+            ctBots=ct; tBots=t; teams=allowTeams; ready=canSend;
+            RefreshQuick();
+        }
+        void RefreshQuick()
+        {
+            Text("CtCount").Text=ctBots<0 ? "—" : ctBots.ToString();
+            Text("TCount").Text=tBots<0 ? "—" : tBots.ToString();
+            Text("QuickHint").Text=!ready ? "等待房间就绪" : !teams ? "当前玩法锁定分队" :
+                connected ? (restrictedSide<0 ? "各队人机  ·  直接发送" : "当前玩法只调敌方") : "离线仅可复制加人和重开";
+            for(int i=0;i<quickActions.Length;i++)
+            {
+                var button=Button(quickActions[i]);
+                bool empty=(i==0 && ctBots==0) || (i==2 && tBots==0);
+                bool unavailable=(!connected && (i==0 || i==2 || i==5)) || (connected && i<4 && i/2==restrictedSide);
+                button.IsEnabled=editable && ready && (i>=4 || teams) && !empty && !unavailable;
+                AutomationProperties.SetName(button,quickLabels[i]);
+                button.ToolTip=!ready ? "等待房间就绪" : i<4 && !teams ? "当前玩法不支持单独调整队伍" :
+                    unavailable ? (connected ? "本玩法锁定我方人数" : "此操作需要连接增强私房") :
+                    empty ? "队内没有人机" : quickLabels[i]+(connected ? "，发送后请查看房间回执" : "，复制后在控制台粘贴并回车");
+                ToolTipService.SetShowOnDisabled(button,true);
+            }
         }
         public void SetEnhanced(bool enhanced)
         {
@@ -245,8 +288,7 @@ namespace Hideout
                 work=new Rect(transform.Transform(new Point(info.Work.Left,info.Work.Top)),
                     transform.Transform(new Point(info.Work.Right,info.Work.Bottom)));
             }
-            content.Measure(new Size(panel.Width,Double.PositiveInfinity));
-            double height=content.DesiredSize.Height;
+            double height=Fit(work.Size);
             if (!positioned || !work.Contains(new Point(panel.Left+panel.Width/2,panel.Top+25)))
             {
                 panel.Left=work.Right-panel.Width-28;
@@ -255,6 +297,18 @@ namespace Hideout
             panel.Left=Math.Max(work.Left,Math.Min(work.Right-panel.Width,panel.Left));
             panel.Top=Math.Max(work.Top,Math.Min(work.Bottom-height,panel.Top));
             positioned=true;
+        }
+        // Fit the full panel into a short work area, e.g. 720p with display scaling.
+        double Fit(Size work)
+        {
+            content.Width=348;
+            content.LayoutTransform=Transform.Identity;
+            content.Measure(new Size(348,Double.PositiveInfinity));
+            double height=content.DesiredSize.Height;
+            double scale=Math.Min(1,Math.Min(work.Width/348,Math.Max(1,work.Height-10)/height));
+            if(scale<1)content.LayoutTransform=new ScaleTransform(scale,scale);
+            panel.Width=Math.Ceiling(348*scale);
+            return Math.Ceiling(height*scale);
         }
         void Hide(bool restore)
         {
@@ -301,10 +355,18 @@ namespace Hideout
     </Setter.Value>
    </Setter>
   </Style>
+  <Style TargetType='Button' x:Key='teamStep' BasedOn='{StaticResource button}'>
+   <Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='18'/>
+   <Setter Property='Width' Value='33'/><Setter Property='Height' Value='31'/>
+  </Style>
+  <Style TargetType='TextBlock' x:Key='teamLabel'>
+   <Setter Property='VerticalAlignment' Value='Center'/><Setter Property='FontWeight' Value='Bold'/>
+   <Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='15'/>
+  </Style>
  </Border.Resources>
  <StackPanel>
   <Border Background='#1A2431' CornerRadius='15,15,0,0'>
-   <Grid x:Name='Drag' Height='56' Background='Transparent' ToolTip='按住标题栏拖动窗口'>
+   <Grid x:Name='Drag' Height='50' Background='Transparent' ToolTip='按住标题栏拖动窗口'>
     <StackPanel Orientation='Horizontal' Margin='16,0,0,0' VerticalAlignment='Center' HorizontalAlignment='Left'>
      <Viewbox Width='30' Height='30'>
       <Canvas Width='48' Height='48'>
@@ -326,25 +388,58 @@ namespace Hideout
      Background='Transparent' BorderBrush='Transparent' FontFamily='Segoe MDL2 Assets' Content='&#xE8BB;' ToolTip='收起浮窗  Esc'/>
    </Grid>
   </Border>
-  <StackPanel Margin='17,13,17,0'>
+  <StackPanel Margin='17,10,17,0'>
    <TextBlock x:Name='Mode' FontWeight='Bold' FontSize='17' TextTrimming='CharacterEllipsis'/>
    <TextBlock x:Name='Status' FontSize='13' Foreground='{StaticResource muted}' TextWrapping='Wrap'
-    TextTrimming='CharacterEllipsis' LineStackingStrategy='BlockLineHeight' LineHeight='20' Height='40' Margin='0,5,0,0'/>
+    TextTrimming='CharacterEllipsis' LineStackingStrategy='BlockLineHeight' LineHeight='19' Height='38' Margin='0,4,0,0'/>
    <StackPanel x:Name='Settings'>
-    <Border Height='1' Background='#344150' Margin='0,8,0,6'/>
+    <Border Height='1' Background='#344150' Margin='0,6,0,5'/>
     <StackPanel x:Name='Rows'/>
-    <Grid Height='41' Margin='0,12,0,0'>
+    <Grid Height='38' Margin='0,8,0,0'>
      <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='9'/><ColumnDefinition Width='113'/></Grid.ColumnDefinitions>
      <Button x:Name='Apply' Style='{StaticResource button}' Background='#E4FC53' BorderBrush='#E4FC53' Foreground='#13201F' FontSize='15' FontWeight='Bold'/>
      <Button x:Name='Next' Style='{StaticResource button}' Grid.Column='2' Content='下一关 / 轮'/>
     </Grid>
+    <Border Height='1' Background='#344150' Margin='0,11,0,8'/>
+    <Grid>
+     <TextBlock FontSize='14' FontWeight='Bold' Text='常用指令'/>
+     <TextBlock x:Name='QuickHint' FontSize='12' Foreground='#A8B7CC' HorizontalAlignment='Right' VerticalAlignment='Center'/>
+    </Grid>
+    <Grid Height='35' Margin='0,6,0,0'>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='10'/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Border Background='#1A2A3F' CornerRadius='8'>
+      <Grid Margin='8,0,2,0'>
+       <TextBlock Text='CT' Foreground='#8BC5FF' Style='{StaticResource teamLabel}'/>
+       <TextBlock x:Name='CtCount' TextAlignment='Center' Width='30' HorizontalAlignment='Left' Margin='26,0,0,0' Style='{StaticResource teamLabel}'/>
+       <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
+        <Button x:Name='ctsub' Content='−' Style='{StaticResource teamStep}'/>
+        <Button x:Name='ctadd' Content='+' Margin='4,0,0,0' Style='{StaticResource teamStep}'/>
+       </StackPanel>
+      </Grid>
+     </Border>
+     <Border Grid.Column='2' Background='#302B22' CornerRadius='8'>
+      <Grid Margin='8,0,2,0'>
+       <TextBlock Text='T' Foreground='#F3C578' Style='{StaticResource teamLabel}'/>
+       <TextBlock x:Name='TCount' TextAlignment='Center' Width='30' HorizontalAlignment='Left' Margin='26,0,0,0' Style='{StaticResource teamLabel}'/>
+       <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
+        <Button x:Name='tsub' Content='−' Style='{StaticResource teamStep}'/>
+        <Button x:Name='tadd' Content='+' Margin='4,0,0,0' Style='{StaticResource teamStep}'/>
+       </StackPanel>
+      </Grid>
+     </Border>
+    </Grid>
+    <Grid Height='34' Margin='0,7,0,0'>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='10'/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Button x:Name='restart' Style='{StaticResource button}' Content='重开回合'/>
+     <Button x:Name='clear' Style='{StaticResource button}' Grid.Column='2' Content='恢复方案'/>
+    </Grid>
    </StackPanel>
-   <Grid Height='37' Margin='0,9,0,0'>
-    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='9'/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Grid Height='34' Margin='0,7,0,0'>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='10'/><ColumnDefinition/></Grid.ColumnDefinitions>
     <Button x:Name='Invite' Style='{StaticResource button}' Background='#1A2431' Content='复制邀请'/>
     <Button x:Name='Main' Style='{StaticResource button}' Background='#1A2431' Grid.Column='2' Content='回主面板'/>
    </Grid>
-   <TextBlock x:Name='Footer' VerticalAlignment='Center' Margin='0,11,0,13' HorizontalAlignment='Center'
+   <TextBlock x:Name='Footer' VerticalAlignment='Center' Margin='0,8,0,10' HorizontalAlignment='Center'
      FontSize='12' Foreground='#A8B7CC' Text='Esc 收起    ·    独占全屏请改用无边框窗口'/>
   </StackPanel>
  </StackPanel>

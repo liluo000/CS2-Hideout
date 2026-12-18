@@ -11,11 +11,13 @@ namespace Hideout
         bool ModalVisible { get { return Find<Grid>("Veil").Visibility == Visibility.Visible; } }
         void Dismiss()
         {
+            if(managing)return;
             Find<Grid>("Veil").Visibility = Visibility.Collapsed;
             Entry.Clear();
             okay = alternative = null;
             if (previousFocus != null) Keyboard.Focus(previousFocus);
             previousFocus = null;
+            UpdateHud();
         }
         void Dialog(string title, string body, string extra, bool entry, string main, Action yes, string alt, Action second)
         {

@@ -60,8 +60,8 @@ namespace Hideout
                 ? "bot_aim " + aimValues[Aim] + ";bot_nades " + nadeValues[Nades]
                 : "sv_auto_adjust_bot_difficulty 0;bot_difficulty " + Skill.ToString(CultureInfo.InvariantCulture) +
                     ";custom_bot_difficulty " + (Skill + 2).ToString(CultureInfo.InvariantCulture);
-            return "mp_autoteambalance 0;mp_limitteams 0;mp_halftime 0;mp_humanteam " + team +
-                ";bot_auto_vacate 1;bot_quota_mode normal;bot_kick;bot_join_team " + enemy +
+            return "mp_autoteambalance 0;mp_limitteams 0;mp_humanteam " + team +
+                ";bot_join_after_player 0;bot_quota_mode normal;bot_kick;bot_join_team " + enemy +
                 ";" + tuning + ";bot_quota " + Count.ToString(CultureInfo.InvariantCulture) +
                 ";mp_warmup_end;mp_restartgame 1";
         }

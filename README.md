@@ -1,21 +1,37 @@
-﻿# 藏猫行动 4.0
+# 藏猫行动 4.1
 
-**CS2-Hideout** 是一款中文 Windows 桌面工具，用于和 Steam 好友组队玩工坊躲猫猫、经典人机、双人突围、随机武器、无尽生存及感染模式。
+在 Windows 10 / 11 x64 上用 Steam 开一局 CS2。队长可以独自练习，也可以邀请朋友同队打人机或去工坊玩躲猫猫。保留猫猫头和 4.0 的五种人机玩法。
 
-[下载 Windows 版](https://github.com/liluo000/CS2-Hideout/releases/download/v4.0.0/CS2-Hideout-4.0-win-x64.exe) · [查看版本与文件校验值](https://github.com/liluo000/CS2-Hideout/releases/tag/v4.0.0) · [工坊躲猫猫](#工坊躲猫猫) · [编译和验证](#编译和验证)
+**[下载 4.1 Windows x64](https://github.com/liluo000/CS2-Hideout/releases/download/v4.1.0/CS2-Hideout-4.1-win-x64.exe)** · [完整源码和离线依赖](https://github.com/liluo000/CS2-Hideout/releases/download/v4.1.0/CS2-Hideout-4.1-source.zip) · [校验值](https://github.com/liluo000/CS2-Hideout/releases/download/v4.1.0/SHA256SUMS.txt)
 
-> 增强玩法只供私人房间。工坊和基础人机不需要额外插件。增强模式需要房主已安装匹配版本的 [CS2-Bot-Improver](https://github.com/ed0ard/CS2-Bot-Improver/releases/tag/v1.4.10)。本版已完成桌面和模拟对局测试，尚未完成真实双机联机验证。
+直接运行 CS2-Hideout-4.1-win-x64.exe。 需要 Steam、CS2 和 .NET Framework 4.8。队长无需安装 Bot Improver 或另开它的面板。增强模式仅用于离线练习或好友私房，不能用于官匹、FACEIT 或其他公开对局。升级前请退出 CS2，用上次管理房间的版本恢复原配置，关闭旧程序。
 
-适用于 Windows 10 / 11 x64。双击“CS2-Hideout-4.0-win-x64.exe”打开，无需解压源码包或以管理员身份启动。使用本机的 Steam、CS2 和 .NET Framework 4.8。请一次只用一个版本管理私房。
+## 第一次单人开局
 
-## 第一次和好友玩
+1. 在“好友人机”选“我是队长 → 内置增强人机 → 经典人机”。第一次可试沙城 II、我方 CT、敌人 4 名、普通难度。底部“档案”可选简单、混合、极限。跟随本机会保留已有档案，干净安装默认使用混合档。
+2. 点“启动增强人机”并确认。程序会在后台核对和准备文件，首启可能需要一分钟。Steam 将载入所选练习图。若停在大厅，可在“练习 → 休闲”手动选同一张图。
+3. 队长一人进图就能触发自动入队、补人和结束热身。若暂时看不到人机，注意右侧状态。程序会重试人数配置，检查实际回合状态，并在未开局时最多执行三次恢复。若一直停在选边界面，按 M 选择我方阵营。
+4. 按 F8 看实际 CT 和 T 人机数。点 T 的“＋”可以从 4 名敌人加至 5 名，点“−”只减一名。调整难度后点“应用调整”，对后续生成的人机生效。未能开始时，点“重开回合”。仍有异常，可点主面板右上方的“查看详情 → 复制诊断”，其中不包含房间地址、会话密钥或玩家姓名。
+5. 玩完请完全退出 CS2，等面板恢复配置。游戏运行时关闭本工具会最小化，恢复后再退出。
 
-1. 队长先退出 CS2。在“好友人机 → 我是队长”选“Bot Improver 增强”，选好地图和阵营。第一次建议选“双人突围”、CT、4 名人机、普通难度。
-2. 点“启动增强人机”并确认。Steam 会收到打开所选休闲地图的请求。若停在大厅，从“练习 → 休闲”手动选图。按 M 选约定阵营，等窗口显示“私人房已连接”。开局预设会自动发送一次。
-3. 点“复制直连邀请”或按 F8 点“复制邀请”，把包含 connect 的邀请发给好友。若没读到房间地址，回到主面板，按“生成直连邀请”的说明粘贴 status 中的 steamid 行。普通“复制组队消息”只分享方案。
-4. 好友可在本工具的“加入好友 → 粘贴好友邀请”确认加入，也可直接打开 CS2 控制台粘贴邀请里的 connect 行。进图按 M 选同一边。好友无需安装本工具和房主的私房插件。
-5. 队长按 F8，将人数从 4 加到 5，难度从普通改为困难，点“应用调整”。确认后按 Esc 或 F8 收起。建议在 CS2 中使用全屏窗口或窗口模式。独占全屏可能挡住浮窗。F8 被占用时程序会尝试 Ctrl+F8，以主面板显示的实际按键为准。两种快捷键都被占用时请点击顶部浮窗按钮。
-6. 玩完完全退出 CS2，等面板显示未启用，再按常规方式启动游戏。游戏运行时关闭工具会最小化，恢复完成后再退出。
+## 一起组队
+
+1. 点“复制直连邀请”或按 F8 点“复制邀请”，把包含 connect 的邀请发给好友。若没读到房间地址，回到主面板，按“生成直连邀请”的说明粘贴 status 中的 steamid 行。普通“复制组队消息”只分享方案。
+2. 好友可在本工具的“加入好友 → 粘贴好友邀请”确认加入，也可直接打开 CS2 控制台粘贴邀请里的 connect 行。进图按 M 选同一边。好友无需安装本工具和房主的私房插件。
+3. 队长按 F8 打开浮窗，按 Esc 或 F8 收起。建议在 CS2 中使用全屏窗口或窗口模式。独占全屏可能挡住浮窗。F8 被占用时程序会尝试 Ctrl+F8，以主面板显示的实际按键为准。两种快捷键都被占用时请点击顶部浮窗按钮。
+## F8 和常用指令
+
+| 操作 | 什么时候生效 |
+| --- | --- |
+| CT / T 各自加减一名 | 经典人机可调整双方，其他玩法保护我方阵容。至少留一名敌人，每队最多 10 人，受服务器空位与关卡增援限制。 |
+| 应用调整 | 保留本轮。只改难度、瞄准或投掷时保留手调人数。另选方案敌人数会取消敌方手调值。 |
+| 重开回合 / 恢复方案 | 重开保留手调人数和关卡。恢复方案会清除己方人机并按原方案补敌方。 |
+| 武器 | 经典和双人突围可指定 30 种枪械，只改人机，后续出生时发放。选“恢复自主购买”取消强制配枪。 |
+| 饰品与报告 | 重新随机人机饰品，或选择自动、经典、完美样式的伤害报告。 |
+| 规则 | 友伤、自动连跳、丢刀、计分板标记和冻结时间。经典私房的跳狙飞人会重开本轮并给全员 SSG 08，关闭或换图恢复重力。 |
+| 40 支职业战队 | 每队都有 CT 和 T 两套指令，仅复制供手动练习使用。增强私房会自动纠正人数，请勿在自动组队时使用。 |
+
+主面板底部“常用指令”可搜索 133 项，点右侧按钮直接发送或复制。左侧“＋”把可复制的项目依次加入组合，最多 480 个字符。离线复制不会自动执行，部分命令受 CS2 权限或插件限制。精确减一和恢复方案需要私房连接，避免整队被误踢。主面板人数是方案值，F8 下方是实际人数，更新需要等待服务器处理。
 
 ## 对局控制
 
@@ -42,14 +58,14 @@
 
 ## 组件和恢复
 
-增强模式需要队长已安装 [CS2-Bot-Improver v1.4.10 Windows 版](https://github.com/ed0ard/CS2-Bot-Improver/releases/tag/v1.4.10)，参阅[作者中文说明](https://github.com/ed0ard/CS2-Bot-Improver/blob/v1.4.10/docs/README.zh-CN.md)。4.0 内置本项目的 HideoutRoom 插件，不分发游戏、地图或第三方插件。程序检查 10 个核心 DLL、CounterStrikeSharp API、.NET 10 运行目录和机器人档案。组件检查通过只能说明文件符合预期，游戏更新可能影响实际加载。
+程序内置 [CS2-Bot-Improver v1.4.10](https://github.com/ed0ard/CS2-Bot-Improver/releases/tag/v1.4.10) 的人机组件，使用自有控制面板，未打包或调用上游 Panel。涵盖瞄准、移动与战术、道具、经济、身份、饰品和伤害报告。组件通过游戏的服务器插件框架运行。未整包覆盖游戏配置或写入玩家键位。原有第三方插件也可能被加载，请只使用信任的本地环境。游戏更新可能影响兼容性。
 
-确认启动后才备份 game\csgo\gameinfo.gi 为 gameinfo.gi.hideout-v1.bak，并在 SearchPaths 临时添加 overrides 和 Metamod。私房 DLL 和本次会话文件会放在 addons\counterstrikesharp\plugins\HideoutRoom。程序还会在 csgo 下建立本次清理所需的 .hideout-v4- 开头的校验目录。面板通过限当前 Windows 用户的本机命名管道与插件通信，无需配置面板端口，不收集玩家聊天。CS2 和第三方组件仍可按自身设置保存日志或配置。
+确认启动后才备份 game\csgo\gameinfo.gi 为 gameinfo.gi.hideout-v1.bak，并在 SearchPaths 临时添加 overrides 和 Metamod。私房 DLL 和本次会话文件会放在 addons\counterstrikesharp\plugins\HideoutRoom。在 csgo 下保留 .hideout-v4- 开头的校验目录、.hideout-core-v41 恢复清单和 .hideout-cache- 开头的临时目录。遇到已有安装会复用一致文件，保留本机配置，临时替换的插件和手选档案会在退出后恢复。框架或原生插件不兼容时会停止。若替换项在会话期间又被改动，程序会尝试将改动另存到 .hideout-preserved- 开头的目录。请勿手动删除清单或备份。面板通过限当前 Windows 用户的本机命名管道与插件通信，无需配置面板端口，不收集玩家聊天。CS2 和第三方组件仍可按自身设置保存日志或配置。
 
 只在好友私房里使用增强启动。启动参数包括 -insecure -console 及指定地图，不会保存为 Steam 永久启动项。请勿同时使用旧版或其他切换工具。勿将增强启动用于官匹、FACEIT 或其他公开服务器。
 
 - 进图后没有连接时，检查是否用本工具确认过增强启动，地图是否在上述五张之内。在游戏控制台输入 bot_aim 检查上游插件，再用 css_plugins list 检查 HideoutRoom 是否加载。控制台可在“设置 → 游戏”启用。若插件失效，请退出后检查游戏与组件版本。
-- 如果 Steam 未响应，3 分钟内未发现游戏进程时会尝试回退。上次异常退出后，请完全关闭 CS2，使用同一版工具点“恢复启动前配置”。程序只恢复能核对归属的文件。其他程序更改过配置或目录时会保留现场，请先核对备份和游戏更新。切回普通模式前确认已恢复，并检查 Steam 中没有自己另设的 -insecure。
+- 如果 Steam 未响应，3 分钟内未发现游戏进程时会尝试回退。上次异常退出后，请完全关闭 CS2，使用同一 Windows 账户、原游戏路径及同一版工具点“恢复启动前配置”。程序只恢复能核对归属的文件。其他程序更改过配置或目录时会保留现场，请先核对备份和游戏更新。切回普通模式前确认已恢复，并检查 Steam 中没有自己另设的 -insecure。
 - 基础人机无需增强组件。队长在 CS2 大厅邀请好友，人齐后进入“练习 → 休闲”。大家按 M 选同阵营。队长点“复制开局指令”，在自己的练习图按 ~ 粘贴回车重开。之后可按 F8 复制调整指令，手动在控制台粘贴。无实时连接时复制指令不会运行四种额外玩法。基础模式沿用电脑上现有的练习配置。
 
 ## 工坊躲猫猫
@@ -85,17 +101,16 @@
 
 ## 编译和验证
 
-普通重建可在解压后的源码目录执行 .\build.ps1，使用 Windows 的 .NET Framework C# 编译器和包内的 server\HideoutRoom.dll，输出 bin\Hideout.exe。加 -Test 可运行启动、临时文件恢复、F8 面板、邀请、工坊、预设入口和界面测试，并在 screens 目录生成界面预览。
+要离线编译，请下载本页顶部的完整源码附件。GitHub 自动生成的 Source code 和普通克隆不包含 Core.zip。使用仓库源码时，可将完整附件中的 Core.zip 放在项目根目录，或准备下面提到的上游 Windows 包。仓库中的 upstream-sources.zip 保存原始模块源码，pack-core.ps1 会在首次重编译时解压到 upstream 目录。
 
-从源码重建插件并运行全套测试，使用包含 Roslyn 的 PowerShell 7.6 或更新版本，传入本机 CounterStrikeSharp 目录。示例如下，按实际游戏库调整路径。
+在项目根目录打开 PowerShell。运行 `.\build.ps1` 可直接使用随包的 Core.zip 与 server\HideoutRoom.dll 生成 bin\Hideout.exe。全量离线重建和测试使用带 Roslyn 的 PowerShell 7.7 x64 与 .NET Framework 4.8。
 
 ~~~powershell
-$css = 'D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\csgo\addons\counterstrikesharp'
-.\build.ps1 -Test -CSSRoot $css
+.\build.ps1 -Test
 ~~~
 
-脚本调用 roslyn.ps1，引用目标安装中的 CounterStrikeSharp.API.dll 和 .NET 10 运行库。另附 server\HideoutRoom.csproj，使用 .NET 10 SDK 时可单独执行 dotnet build server\HideoutRoom.csproj -c Release -p:CSSRoot="$css"。重新编译的 DLL 与旧会话的校验值可能不同，更新前请先退出并使用原版恢复。
+该命令从校验通过的 Core.zip 提取编译所需的 .NET 10 和 CounterStrikeSharp，重编译 6 个托管模块和 HideoutRoom。原生插件、BotAI 等沿用固定版本发行文件。若要从原始 Windows 包重新筛选依赖，可执行 `.\pack-core.ps1 -Archive 'D:\Downloads\CS2BotImprover.zip'`。依赖、源码版本和许可证见 [第三方说明](THIRD-PARTY.md) 和 [上游文档](https://github.com/ed0ard/CS2-Bot-Improver/blob/v1.4.10/docs/README.zh-CN.md)。更新或重编译前请结束旧会话并恢复配置。
 
-构建验证包含桌面与独立 .NET 10 测试进程间的真实管道通信、游戏规则模拟、WPF 交互和临时目录恢复。Steam 启动使用替身，测试不会启动 CS2、发送邀请或改动实际游戏目录。没有使用两台电脑实测好友加入、游戏内回合事件和 Bot Improver 在当前游戏补丁下的行为。
+测试覆盖 3,918 项玩法逻辑检查、208 项回调与开局模拟、真实本机管道收发、浮窗与主窗口交互、启动失败和文件恢复。构建会在 screens 目录生成预览。使用了模拟启动器和临时游戏目录，未对真实 CS2 开局、实机插件行为或两台电脑联机作验证。
 
 联机方式参考 [Valve 工坊常见问题](https://www.counter-strike.net/workshop/workshopfaq/?l=english)、[Valve 公开组队说明](https://store.steampowered.com/news/app/730/view/532126482488623353?l=schinese)和[Steam 社区直连指南](https://steamcommunity.com/sharedfiles/filedetails/?id=3724280167)。
