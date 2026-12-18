@@ -88,6 +88,11 @@ namespace Hideout
                     lastReceived=DateTime.UtcNow;CommandBook();
                     if(i>=6)ui.Search(id);
                     BookUi.Click(ui.Row(i<6?i:0));
+                    if(id=="restart" || id=="scoutson" || id=="scoutsoff")
+                    {
+                        test(outbound==null && ModalVisible && T("Body").Text.Contains("清空双方比分"),"Warn before "+id);
+                        BookUi.Click(B("Do"));
+                    }
                     test(outbound!=null && outbound.Split('|')[1]==id,"Command dispatch "+id);
                     outbound=null;
                 }
